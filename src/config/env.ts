@@ -1,0 +1,73 @@
+/**
+ * Configuración del servidor por entorno (dev y prod). Solo identificadores PÚBLICOS: la URL del API, la región y los ids
+ * del pool de usuarios y del cliente de Cognito (cliente público, sin secreto). Las variables `EXPO_PUBLIC_*` se
+ * incrustan en el bundle: aquí nunca va un secreto (buddy-medical-safety).
+ *
+ * - `EXPO_PUBLIC_BACKEND` = `local` (por defecto) | `aws`.
+ * - Con `aws` y la configuración incompleta o inválida, la app NO se cae: `aws` queda en `null` y `problems` dice qué
+ *   falta, para que el selector de servidor responda "no configurado" en lugar de fallar en silencio.
+ *
+ * Expo solo reemplaza las variables escritas como `process.env.EXPO_PUBLIC_NOMBRE` (acceso estático): por eso se leen
+ * una por una abajo y la validación es una función pura que se prueba aparte.
+ */
+export type BackendKind = 'local' | 'aws';
+
+export interface AwsConfig {
+  region: string;
+  /** Sin barra final: `https://api.ejemplo.com/v1`. */
+  apiBaseUrl: string;
+  userPoolId: string;
+  userPoolClientId: string;
+}
+
+export interface BackendConfig {
+  backend: BackendKind;
+  /** Solo con `backend: 'aws'` y todo válido. */
+  aws: AwsConfig | null;
+  /** Qué falta o es inválido (sin valores: solo el nombre de la variable). */
+  problems: string[];
+}
+
+export interface RawEnv {
+  backend?: string;
+  apiBaseUrl?: string;
+  region?: string;
+  userPoolId?: string;
+  userPoolClientId?: string;
+}
+
+const REGION = /^[a-z]{2}(-gov)?-[a-z]+-\d+$/;
+const HTTPS_URL = /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[^\s?#]*)?$/;
+const POOL_ID = /^([a-z]{2}(-gov)?-[a-z]+-\d+)_[A-Za-z0-9]+$/;
+const CLIENT_ID = /^[A-Za-z0-9]{1,128}$/;
+
+/** Lee y valida la configuración. Pura: no toca `process.env`. */
+export function parseBackendConfig(raw: RawEnv): BackendConfig {
+  const value = raw.backend?.trim() ?? '';
+  if (value === '' || value === 'local') return { backend: 'local', aws: null, problems: [] };
+  if (value !== 'aws') return { backend: 'local', aws: null, problems: ['EXPO_PUBLIC_BACKEND'] };
+
+  const region = raw.region?.trim() ?? '';
+  const apiBaseUrl = (raw.apiBaseUrl?.trim() ?? '').replace(/\/+$/, '');
+  const userPoolId = raw.userPoolId?.trim() ?? '';
+  const userPoolClientId = raw.userPoolClientId?.trim() ?? '';
+
+  const problems: string[] = [];
+  if (!REGION.test(region)) problems.push('EXPO_PUBLIC_AWS_REGION');
+  if (!HTTPS_URL.test(apiBaseUrl)) problems.push('EXPO_PUBLIC_API_BASE_URL');
+  // El id del pool lleva su región delante ("us-east-2_AbC123"): si no coincide, el emisor de los tokens tampoco.
+  if (POOL_ID.exec(userPoolId)?.[1] !== region) problems.push('EXPO_PUBLIC_COGNITO_USER_POOL_ID');
+  if (!CLIENT_ID.test(userPoolClientId)) problems.push('EXPO_PUBLIC_COGNITO_CLIENT_ID');
+
+  return problems.length
+    ? { backend: 'aws', aws: null, problems }
+    : { backend: 'aws', aws: { region, apiBaseUrl, userPoolId, userPoolClientId }, problems };
+}
+
+export const BACKEND_CONFIG: BackendConfig = parseBackendConfig({
+  backend: process.env.EXPO_PUBLIC_BACKEND,
+  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL,
+  region: process.env.EXPO_PUBLIC_AWS_REGION,
+  userPoolId: process.env.EXPO_PUBLIC_COGNITO_USER_POOL_ID,
+  userPoolClientId: process.env.EXPO_PUBLIC_COGNITO_CLIENT_ID,
+});
