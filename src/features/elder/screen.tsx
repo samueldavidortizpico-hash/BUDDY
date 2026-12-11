@@ -96,6 +96,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const [help, setHelp] = useState(false);
   const thanksTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = toISODate(now);
+  // R1: los avisos DATE son instantes absolutos; si cambia la zona horaria (un viaje) hay que reprogramarlos.
+  const tzOffset = now.getTimezoneOffset();
 
   useEffect(() => () => {
     if (thanksTimer.current) clearTimeout(thanksTimer.current);
@@ -138,8 +140,9 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         // Señal de vida con el permiso leído en este celular (detección de silencio).
         beat(elder.id, 'permissions', r.state);
       })
-      .catch(() => undefined);
-  }, [preview, elder, meds, water, meals, appointments, reminders, lowStock, doses, today]);
+      // R4: si el sistema rechaza el plan, no se finge que los avisos quedaron entregados (el hijo lo ve en el Inicio).
+      .catch(() => notifyLog.record(elder.id, 'error', []));
+  }, [preview, elder, meds, water, meals, appointments, reminders, lowStock, doses, today, tzOffset]);
 
   const items = useMemo(() => dayDoses(meds, doses, today, now, escalationOf(elder?.screen).unconfirmedAfterMin), [meds, doses, today, now, elder?.screen]);
   const { now: item, later } = elderNow({

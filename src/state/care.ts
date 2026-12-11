@@ -410,7 +410,7 @@ export const elderAnswers = {
 /** Último plan que aceptó el sistema del celular del adulto mayor: estado del permiso y claves programadas. */
 export interface NotifyLog {
   at: string;
-  /** 'granted' | 'denied' | 'undetermined' | 'unsupported' (web). */
+  /** 'granted' | 'denied' | 'undetermined' | 'unsupported' (web) | 'error' (el sistema rechazó el plan). */
   state: string;
   keys: string[];
 }
