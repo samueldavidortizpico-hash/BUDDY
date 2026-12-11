@@ -96,5 +96,79 @@ y redirección de la función apagada (`__tests__/v24/food-screen.test.tsx`).
 
 Límites de lo corregido:
 - **S1** está encendido, pero el arranque con la base cifrada **no se midió en un teléfono**: hacerlo en el primer build `preview`.
-- **R4** registra el fallo (`state: 'error'`) para que no figure como entregado; la pantalla del adulto mayor todavía no muestra un mensaje propio para ese caso.
+- **R4** registra el fallo (`state: 'error'`) y, desde el commit `cbe6e0e`, la pantalla del adulto mayor lo dice («Los avisos no quedaron listos» con «Intentar de nuevo»).
 - **R2** reemplaza cada aviso cancelando su clave justo antes de volver a programarlo: la ventana sin aviso es de una sola toma, no del plan entero.
+
+## 9. Qué depende del servidor (no prometerlo al hijo antes de tiempo)
+
+Hoy (V1) **todo vive en el teléfono del adulto mayor**. El hijo solo ve sus datos si usa **ese mismo teléfono**.
+Etapas según `buddy-backend/docs/plan-v1.md` (0 a 8): están desplegadas en dev las entregas A y B de la etapa 1
+(perfil, alta del adulto mayor, contraseña temporal, consentimiento). La etapa 2 es «medicamentos y horarios»; la 6,
+borrado, exportación y registro de consentimientos; la 7, planes. El plan no fija el alcance exacto de las etapas 3 a 5:
+abajo se agrupa por la ruta del servidor que cada función necesita. **Confirmar la numeración con el backend.**
+
+| Función que no se puede prometer todavía | Qué necesita del servidor | Etapa |
+|---|---|---|
+| Iniciar sesión con la misma cuenta en otro celular | Cognito en la app (librería pendiente, §10) | 1 (servidor listo en dev; falta la app) |
+| Que el hijo vea en SU celular los medicamentos y horarios | `PUT/GET` de medicamentos y horarios | 2 |
+| Que el hijo vea en su celular si la toma se confirmó | `POST /occurrences/{id}/confirm`, `GET …/occurrences` | 3 a 5 |
+| **Aviso al hijo cuando una toma queda «sin confirmar»** | tick del servidor + `GET …/alerts` + push | 3 a 5 |
+| **Aviso al hijo cuando el adulto mayor pide ayuda** | `POST /help` + push | 3 a 5 |
+| **Aviso de «silencio»** (el teléfono no da señales) | `POST /heartbeat` + tick | 3 a 5 |
+| Notificaciones push al celular del hijo | `PUT /devices/{id}` (token Expo) | 3 a 5 |
+| Chequeo diario y ubicación vistos desde otro celular | `POST /checkins`, `PUT /location` | 3 a 5 |
+| Aceptar una invitación familiar desde otro celular | `POST /invites/redeem` (hoy la app responde `needs_backend`) | 1 (entrega C) |
+| Borrar o exportar la cuenta en el servidor | `DELETE /me`, `GET /me/export` | 6 |
+| Planes de pago | `GET /me/entitlements` (en la V1 todo es gratis y oculto) | 7 |
+
+**Lo que SÍ funciona hoy, en el teléfono del adulto mayor:** recordatorios locales a la hora, confirmar tomas, pedir
+ayuda (queda marcado en BUDDY), resumen del día, existencias, registro para el médico y el aviso propio cuando el
+teléfono rechaza los recordatorios. Frases seguras para el hijo hoy: «BUDDY le recuerda cada toma en su celular y deja
+todo anotado». Frases que **no** se pueden decir hasta las etapas 3 a 5: «te avisamos a tu celular», «te enteras al
+instante si no la toma o si pide ayuda».
+
+## 10. Segunda ronda (2026-12-11): respuestas a las decisiones
+
+Rama `fix/auditoria-2026-12-11`, sin push. Commits: seguridad, privacidad, avisos, UI, docs, dependencias (aparte),
+estabilidad de Jest, V1 gratis (`FEATURES.paidPlans` apagado), mensaje de avisos fallidos, política de privacidad
+(`docs/legal/POLITICA_DE_PRIVACIDAD.md`, con huecos `[[ ]]`). Verificación final: `tsc` y `lint` limpios; Jest 59 suites
+y 1000 pruebas en verde.
+
+### 10.1 Librería de Cognito (NO instalada; falta tu aprobación)
+
+Datos de npm (2026-12-11). Todas son Apache-2.0:
+
+| Opción | Versión | Código nativo | SRP | NEW_PASSWORD_REQUIRED | Tokens en SecureStore | Rotación de refresh (`GetTokensFromRefreshToken`) | Observaciones |
+|---|---|---|---|---|---|---|---|
+| A. `aws-amplify` 6.22.2 + `@aws-amplify/react-native` 1.3.3 | estable | **Sí** (android/ios, AmplifyRTNCore) + `react-native-get-random-values`; necesita dev build, no Expo Go | Sí (`PASSWORD_SRP`) | Sí (`CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED` + `confirmSignIn`) | Sí: `cognitoUserPoolsTokenProvider.setKeyValueStorage` (interfaz async; SecureStore no tiene `clear`, hay que llevar las claves) | **No documentada** | Trae `react-native-url-polyfill`, que se acaba de quitar; `@aws-amplify/auth` ocupa 3,3 MB sin empaquetar |
+| B. `amazon-cognito-identity-js` 10.0.1 | **reescrita, 10.0.0 publicada el 2026-12-10** | No (JS puro, funciona en Expo Go) + `react-native-get-random-values` | Sí, por defecto | API igual a Amplify v6; el README no muestra el paso de nueva contraseña: **sin verificar** | Sí: `tokenStorage` con `getItem/setItem/removeItem` (encaja con SecureStore) | **No documentada** (solo menciona `RefreshTokenReuseException`) | 1,2 MB sin empaquetar; demasiado nueva para datos de salud sin probarla antes |
+| C. `fetch` propio + `cognito-srp-helper` 2.3.5 | última versión 2026-01 | No | Sí (helper) | Sí (`RespondToAuthChallenge` a mano) | Sí (lo escribimos) | **Sí**, es un POST simple | Arrastra `@aws-sdk/client-cognito-identity-provider` y `crypto-js`; más código propio |
+
+**Recomendación provisional: A (Amplify v6)**, que es la opción madura y mantenida y la que el resto de la industria usa
+con Cognito. Antes de instalarla hay que **resolver un bloqueo**: el cliente de adultos mayores del backend exige
+`GetTokensFromRefreshToken` (rotación, `api-dev.md`). Ni A ni B documentan ese soporte. Opciones:
+(1) comprobarlo con el pool de dev y usuarios `[PRUEBA]` en una rama aparte;
+(2) si no lo soporta, pedir al backend desactivar la rotación en ese cliente;
+(3) si no se puede, usar C solo para renovar.
+B pasa a ser la mejor opción si en unas semanas demuestra estabilidad, porque no tiene código nativo.
+
+### 10.2 Alarmas exactas (sin pedir `USE_EXACT_ALARM`)
+
+- **Hoy:** la app no declara `SCHEDULE_EXACT_ALARM` ni `USE_EXACT_ALARM`. Con eso, expo-notifications programa con
+  `setAndAllowWhileIdle` (lo comprobé en `ExpoSchedulingDelegate.kt`). Según la documentación de Android, esas
+  alarmas pueden llegar **hasta una hora tarde** y, en Doze, esperar hasta que el teléfono salga del reposo.
+- **Política de Google Play:** **SIN VERIFICAR**. La página oficial de alarmas exactas
+  (support.google.com/…/answer/12253906) no se pudo leer en esta ronda. Según Android, `USE_EXACT_ALARM` se concede
+  sola, el usuario no la puede quitar y Play la limita a casos de uso concretos. `SCHEDULE_EXACT_ALARM` la concede el
+  usuario y no viene dada en apps con target 33 o más. Antes de decidir hay que leer la política vigente y ver si
+  «recordatorio de medicamentos» entra en las categorías permitidas.
+- **Plan de pruebas en teléfonos reales** (build `preview`, sin el permiso):
+  1. Teléfonos: un Samsung de gama media y un Xiaomi/Redmi (ahorro de batería agresivo), un Android 14 o 15 de serie
+     y, si se puede, un Android 12 y un iPhone de control.
+  2. Programar 6 tomas `[PRUEBA]` cada 15 min y anotar la hora real de cada aviso en cuatro escenarios:
+     pantalla apagada 1 h; teléfono quieto toda la noche (Doze profundo); ahorro de batería activado; app cerrada
+     desde recientes.
+  3. Criterio: ningún aviso más de 5 min tarde. Si alguno pasa de 5 min, probar en otra rama la entrega
+     `delivery: 'alarmClock'` (`setAlarmClock`) con `SCHEDULE_EXACT_ALARM` pedido en contexto, y repetir.
+  4. Reiniciar el teléfono y confirmar que los avisos vuelven (`RECEIVE_BOOT_COMPLETED`).
+  5. Guardar los resultados en `docs/PRUEBAS_EN_DISPOSITIVO.md`.
