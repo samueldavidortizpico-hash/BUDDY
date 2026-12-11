@@ -56,7 +56,7 @@ export const esCO = {
       { title: 'Lo configuras en minutos', body: 'Escribe los medicamentos que le recetó su médico y sus horarios.' },
       { title: 'BUDDY le recuerda cada toma', body: 'A la hora exacta, con voz clara y letra grande.' },
       { title: 'Confirma con un solo toque', body: 'Un botón grande. Nada que aprender.' },
-      { title: 'Si algo falla, te enteras a tiempo', body: 'Te avisamos a ti y a quien tú elijas.' },
+      { title: 'Si algo falla, te enteras a tiempo', body: 'Una toma sin confirmar o un pedido de ayuda quedan marcados en BUDDY, con a quién llamar.' },
       { title: 'Sabes que está bien', body: 'Cada noche, un resumen claro del día. Y un registro útil para su médico.' },
     ],
     /** Escenas de ejemplo (decorativas, ocultas al lector de pantalla). */
@@ -924,7 +924,7 @@ export const esCO = {
     watchSoon: 'Pronto: reloj y datos de salud del reloj.',
     escalation: {
       title: 'Aviso escalonado de cada toma',
-      body: (name: string) => `A la hora, BUDDY le avisa a ${name}. Si no responde, le avisa otra vez y, si sigue sin responder, la toma queda "sin confirmar" y te llega una alerta para llamar.`,
+      body: (name: string) => `A la hora, BUDDY le avisa a ${name}. Si no responde, le avisa otra vez y, si sigue sin responder, la toma queda "sin confirmar" y aparece una alerta en BUDDY para que llames.`,
       remind: 'Segundo aviso, después de la hora',
       unconfirmed: '"Sin confirmar" y alerta para ti, después de la hora',
       minutes: (n: number) => `${n} min`,
