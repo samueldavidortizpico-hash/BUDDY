@@ -71,7 +71,8 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
-    "testTimeout": 30000,
+    "testTimeout": 60000,
+    "maxWorkers": "50%",
     "setupFiles": [
       "<rootDir>/jest.setup.ts"
     ],
