@@ -54,7 +54,7 @@ export default function SettingsSection() {
     about: S.sections.about,
     plan: S.sections.plan,
   };
-  const View_ = { account: Account, appearance: Appearance, elder: ElderScreenPrefs, alerts: MyAlerts, notifications: NotificationsSection, people: People, devices: Devices, legal: Legal, advanced: Advanced, about: About, plan: PlanSettings }[section as 'account'] ?? About;
+  const View_ = { account: Account, appearance: Appearance, elder: ElderScreenPrefs, alerts: MyAlerts, notifications: NotificationsSection, people: People, devices: Devices, legal: Legal, advanced: Advanced, about: About, ...(FEATURES.paidPlans ? { plan: PlanSettings } : {}) }[section as 'account'] ?? About;
   return (
     <ScreenContainer keyboard header={<ScreenHeader title={titles[section] ?? S.title} fallback="/settings" />}>
       <View_ />
@@ -455,7 +455,7 @@ function Advanced() {
   if (!account || !userId) return null;
   return (
     <View style={s.stack}>
-      {FEATURES.devTools ? (
+      {FEATURES.devTools && FEATURES.paidPlans ? (
         <View style={s.stack}>
           <AppText variant="secondaryStrong">{strings.plus.testPlanLabel}</AppText>
           <Segmented label={strings.plus.testPlanLabel} value={plan} onChange={(p: PlanId) => planActions.setTestPlan(p, userId)} options={PLAN_ORDER.map((p) => ({ key: p, label: PLANS[p].name }))} />

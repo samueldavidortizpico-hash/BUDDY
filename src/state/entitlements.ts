@@ -21,6 +21,9 @@ function testPlanOf(drafts: Record<string, unknown> | undefined): PlanId | undef
   return drafts?.buddyPlusTest === true ? 'plus' : undefined;
 }
 
+/** V1 sin cobro (`FEATURES.paidPlans` apagado): el plan más alto, todo incluido. */
+const ALL_INCLUDED: PlanId = PLAN_ORDER[PLAN_ORDER.length - 1];
+
 /**
  * Plan del dueño de los datos: el adulto mayor y la enfermera ven las funciones del plan de su administrador. El plan de
  * prueba local manda sobre la tienda; sin él, RevenueCat (o gratis si no está configurado).
@@ -30,13 +33,14 @@ export function useEntitlementPlan(): PlanId {
   const test = useDb((state) => testPlanOf(state.drafts[owner] as Record<string, unknown> | undefined));
   const [plan, setPlan] = useState<PlanId>(test ?? 'free');
   useEffect(() => {
+    if (!FEATURES.paidPlans) return;
     let active = true;
     void EntitlementService.getPlan(owner, test)
       .then((resolved) => { if (active) setPlan(resolved); })
       .catch(() => { if (active) setPlan(test ?? 'free'); });
     return () => { active = false; };
   }, [test, owner]);
-  return plan;
+  return FEATURES.paidPlans ? plan : ALL_INCLUDED;
 }
 
 export function useHasFeature(feature: Feature): boolean {

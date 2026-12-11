@@ -3,6 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { FEATURES } from '@/config/features';
 import { FEATURE_PLAN, PLANS, type Feature } from '@/config/plans';
 import { radius, spacing } from '@/theme';
 import { makeStyles, useTheme } from '@/theme/provider';
@@ -23,6 +24,7 @@ export function PlusLock({ feature, label }: { feature: Feature; label?: string 
   const s = useStyles();
   const plan = PLANS[FEATURE_PLAN[feature]];
   const text = label ?? `Incluido en ${plan.name}`;
+  if (!FEATURES.paidPlans) return null;
   return (
     <Card style={s.row} onPress={() => router.push(plansHref(feature))} accessibilityLabel={`${text}. Ver planes`}>
       <Icon name="lock" color={t.hc ? t.c.text : t.ink.lavender} />

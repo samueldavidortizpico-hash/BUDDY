@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeIn, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -33,7 +33,12 @@ const P = strings.plus;
  * un botón fijo con el plan y su precio. No cobra: en desarrollo activa un plan de prueba; con RevenueCat configurado
  * compra por la tienda; sin él lo dice.
  */
-export default function BuddyPlus() {
+/** V1 sin planes de pago: la ruta lleva al inicio (`FEATURES.paidPlans`). */
+export default function PlusRoute() {
+  return FEATURES.paidPlans ? <BuddyPlus /> : <Redirect href="/" />;
+}
+
+function BuddyPlus() {
   const router = useRouter();
   const t = useTheme();
   const s = useStyles();

@@ -12,6 +12,8 @@
  *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
  *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
  *   pérdida, y con `android.allowBackup: false` la copia de Google ya no separa los datos de su clave.
+ * - `paidPlans`: planes de pago y pantalla de compra. APAGADA en la V1 (decisión 2026-12-11): todo incluido y gratis,
+ *   sin planes a la vista. El código de planes y RevenueCat se conserva para encenderla después.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
  * Zonas seguras e IA conversacional real no tienen código todavía.
@@ -20,6 +22,7 @@ export const FEATURES = {
   level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
   foodAnalysis: false,
   watch: false,
+  paidPlans: false,
   encryptedStorage: process.env.NODE_ENV !== 'test',
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
 };
