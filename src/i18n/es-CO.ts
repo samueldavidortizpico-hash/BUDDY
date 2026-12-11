@@ -1317,7 +1317,7 @@ export const esCO = {
         'Los datos de salud son sensibles (Ley 1581 de 2012 en Colombia). Hoy BUDDY los guarda solo en este teléfono, separados por cuenta.',
         'No se envían a ningún servidor propio ni a servicios de inteligencia artificial. Cuando se conecte el servidor se pedirá tu consentimiento y se explicará dónde se guardan.',
         'Para mostrar información general de un medicamento, BUDDY consulta servicios públicos de la Biblioteca Nacional de Medicina de EE. UU. (RxNorm y MedlinePlus) enviando SOLO el nombre o el código del medicamento, nunca datos de la persona ni de su perfil.',
-        'Puedes exportar o eliminar tus datos en Ajustes > Legal y permisos, y eliminar tu cuenta en Ajustes > Cuenta.',
+        'Puedes exportar o eliminar tus datos en Ajustes > Privacidad y legal, y eliminar tu cuenta en Ajustes > Cuenta.',
         'Las fotos de envases se guardan en la memoria de la app y se borran al eliminar el medicamento o la cuenta.',
       ],
     },
