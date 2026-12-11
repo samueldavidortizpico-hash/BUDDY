@@ -8,8 +8,10 @@
  *   contraindicaciones por condición (nivel 3) no existen hasta la Fase 7.
  * - `foodAnalysis`: evaluador de etiquetas nutricionales (nutrición, Futuro).
  * - `watch`: reloj y datos de salud del reloj (Futuro).
- * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore. Encendida solo en
- *   desarrollo hasta probarla en dispositivo (docs/ALMACENAMIENTO_SEGURO.md); apagada en producción y en Jest.
+ * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore
+ *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
+ *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
+ *   pérdida, y con `android.allowBackup: false` la copia de Google ya no separa los datos de su clave.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
  * Zonas seguras e IA conversacional real no tienen código todavía.
@@ -18,6 +20,6 @@ export const FEATURES = {
   level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
   foodAnalysis: false,
   watch: false,
-  encryptedStorage: __DEV__ && process.env.NODE_ENV !== 'test',
+  encryptedStorage: process.env.NODE_ENV !== 'test',
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
 };

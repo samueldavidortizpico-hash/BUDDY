@@ -1,6 +1,6 @@
 /**
  * Sesión de la app: quién está conectado y sus ajustes de cuenta. La autenticación la hace el AuthService elegido
- * en src/infrastructure (local hoy, Supabase mañana); aquí solo se refleja su estado.
+ * en src/infrastructure (local hoy, Cognito cuando exista la API); aquí solo se refleja su estado.
  */
 import { create } from 'zustand';
 
@@ -8,7 +8,7 @@ import { FEATURES } from '@/config/features';
 import { AuthError, dataOwnerId, roleOf, type AuthUser } from '@/domain/auth';
 import { can, canAccessRecord, type Permission } from '@/domain/permissions';
 import { ALERT_KINDS, type AccountSettings, type Role } from '@/domain/types';
-import { getAuthService, syncIfRemote } from '@/infrastructure';
+import { getAuthService } from '@/infrastructure';
 import { db, purgeAccountData, useDb } from '@/infrastructure/local/db';
 import { clearScheduled } from '@/infrastructure/notifications';
 
@@ -56,7 +56,6 @@ function setUser(user: AuthUser | null) {
   // se tocan en el primer arranque (los recordatorios sobreviven a reabrir la app) ni al pasar del adulto mayor a SU
   // administrador en el mismo teléfono: son de la misma persona y apagarlos sería dejarla sin recordatorios.
   if (previous && (!user || dataOwnerId(previous) !== dataOwnerId(user))) void clearScheduled().catch(() => undefined);
-  if (user) syncIfRemote(dataOwnerId(user)).catch(() => undefined);
 }
 
 let started = false;

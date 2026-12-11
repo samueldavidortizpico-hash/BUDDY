@@ -345,6 +345,8 @@ export interface AccountSettings extends SyncMeta {
   /** PIN de 4 dígitos (hash con sal) para salir de la pantalla del adulto mayor. */
   pinHash: string | null;
   pinSalt: string | null;
+  /** Sin valor = SHA-256 iterado (anterior a 2026-12-11): se migra a scrypt al escribir el PIN correcto. */
+  pinKdf?: 'scrypt';
   myAlerts: Record<AlertKind, boolean>;
   permissions: { camera: boolean; notifications: boolean; health: boolean };
   demoMode: boolean;

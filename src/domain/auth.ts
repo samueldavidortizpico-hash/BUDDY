@@ -51,7 +51,7 @@ export class AuthError extends Error {
 }
 
 export interface AuthService {
-  readonly kind: 'local' | 'supabase';
+  readonly kind: 'local' | 'cognito';
   signUp(input: { name: string; email: string; password: string }): Promise<AuthUser>;
   /** Con `role`, rechaza la cuenta si es del otro tipo (selector "Soy administrador / Soy adulto mayor"). */
   signIn(input: { email: string; password: string; role?: Role }): Promise<AuthUser>;

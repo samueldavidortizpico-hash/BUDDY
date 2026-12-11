@@ -1,15 +1,18 @@
 /**
  * Entrega del teléfono al adulto mayor: la app muestra solo su pantalla hasta que el familiar escribe su PIN.
- * PIN de 4 dígitos con sal + hash; 5 intentos y bloqueo creciente (30 s, 60 s, …, máx. 15 min).
+ * PIN de 4 dígitos con sal + scrypt (como las contraseñas; auditoría 2026-12-11, S4); 5 intentos y bloqueo creciente
+ * (30 s, 60 s, …, máx. 15 min). Los PIN antiguos (SHA-256 iterado) se migran a scrypt al escribirse bien.
  */
 import { db } from '@/infrastructure/local/db';
-import { hashSecret, newSalt, same } from '@/infrastructure/local/auth';
+import type { AccountSettings } from '@/domain/types';
+import { hashPassword, hashSecret, newSalt, same } from '@/infrastructure/local/auth';
 
 import { FEATURES } from '@/config/features';
 
 import { currentRole, currentUserId } from './session';
 
 const MAX = 5;
+/** Solo para verificar PIN antiguos (antes de scrypt). */
 const PIN_ITERATIONS = 300;
 const GUARD_KEY = 'pin.guard';
 let unlocking = false;
@@ -25,6 +28,17 @@ function account() {
   return db.list('accounts', currentUserId())[0];
 }
 
+const pinHashOf = (pin: string, salt: string, kdf: AccountSettings['pinKdf']) => (kdf === 'scrypt' ? hashPassword(pin, salt) : hashSecret(pin, salt, PIN_ITERATIONS));
+
+/** PIN correcto de una cuenta antigua: se vuelve a guardar con scrypt y sal nueva (si la cuenta no cambió mientras). */
+async function upgradePin(acc: AccountSettings, pin: string) {
+  if (acc.pinKdf === 'scrypt') return;
+  const salt = await newSalt();
+  const pinHash = await hashPassword(pin, salt);
+  const now = account();
+  if (now?.id === acc.id && now.pinHash === acc.pinHash) db.update('accounts', acc.id, { pinSalt: salt, pinHash, pinKdf: 'scrypt' });
+}
+
 export const handoffActions = {
   hasPin: () => {
     const acc = account();
@@ -35,9 +49,9 @@ export const handoffActions = {
     // El PIN es del administrador: una cuenta vinculada no lo cambia aunque llegue aquí.
     if (!acc || currentRole() !== 'caregiver' || !/^\d{4}$/.test(pin)) return false;
     const salt = await newSalt();
-    const pinHash = await hashSecret(pin, salt, PIN_ITERATIONS);
+    const pinHash = await hashPassword(pin, salt);
     if (currentUserId() !== acc.ownerUserId || account()?.id !== acc.id) return false;
-    db.update('accounts', acc.id, { pinSalt: salt, pinHash });
+    db.update('accounts', acc.id, { pinSalt: salt, pinHash, pinKdf: 'scrypt' });
     return true;
   },
   start(elderId: string) {
@@ -77,12 +91,13 @@ export const handoffActions = {
       if (h.lockedUntil && Date.parse(h.lockedUntil) > Date.now()) {
         return { result: 'locked', seconds: Math.ceil((Date.parse(h.lockedUntil) - Date.now()) / 1000) };
       }
-      const matches = /^\d{4}$/.test(pin) && same(await hashSecret(pin, acc.pinSalt, PIN_ITERATIONS), acc.pinHash);
+      const matches = /^\d{4}$/.test(pin) && same(await pinHashOf(pin, acc.pinSalt, acc.pinKdf), acc.pinHash);
       if (currentUserId() !== userId || db.draftHandoff() !== h || account()?.pinHash !== acc.pinHash || account()?.pinSalt !== acc.pinSalt) {
         throw new Error('La entrega o la sesión cambió durante la verificación.');
       }
       if (matches) {
         db.setHandoff(null);
+        await upgradePin(acc, pin);
         return { result: 'ok' };
       }
       const failed = h.failedPins + 1;
@@ -112,9 +127,10 @@ export const handoffActions = {
       if (guard.lockedUntil && Date.parse(guard.lockedUntil) > Date.now()) {
         return { result: 'locked', seconds: Math.ceil((Date.parse(guard.lockedUntil) - Date.now()) / 1000) };
       }
-      const matches = /^\d{4}$/.test(pin) && same(await hashSecret(pin, acc.pinSalt, PIN_ITERATIONS), acc.pinHash);
+      const matches = /^\d{4}$/.test(pin) && same(await pinHashOf(pin, acc.pinSalt, acc.pinKdf), acc.pinHash);
       if (matches) {
         db.setDraft(owner, GUARD_KEY, undefined);
+        await upgradePin(acc, pin);
         return { result: 'ok' };
       }
       const failed = guard.failed + 1;
