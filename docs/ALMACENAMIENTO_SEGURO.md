@@ -20,8 +20,8 @@ de una a otra sin tocar las pantallas.
 
 ## Implementación (`src/infrastructure/local/encrypted-storage.ts`)
 
-- **Bandera:** `FEATURES.encryptedStorage` (`src/config/features.ts`): encendida en desarrollo, **apagada en producción**
-  hasta probarla en dispositivo, y apagada en Jest.
+- **Bandera:** `FEATURES.encryptedStorage` (`src/config/features.ts`): encendida en desarrollo **y en producción** desde
+  el 2026-12-11 (auditoría S1); apagada solo en Jest. Sigue pendiente medir el arranque en un teléfono de gama baja.
 - **Cifrado:** AES-256-GCM (autenticado). El nombre de la base va como dato asociado: un archivo no se puede cambiar por
   otro. La clave (256 bits) se genera una vez y vive en el SecureStore con el nombre `buddy.db.key`.
 - **Migración sin pérdida:** lee el original en claro → guarda `buddy.db.bak` → cifra → escribe `buddy.db.enc` →
@@ -47,7 +47,7 @@ formato (IV de 12 bytes + texto cifrado + etiqueta de 16) que `combined('base64'
 - **Android `allowBackup`:** Expo lo deja activado. La copia en la nube de Google se llevaría `buddy.db.enc` pero **no**
   la clave del Keystore, así que en un celular nuevo esos datos no se pueden abrir (el código lo detecta como
   `key_lost`). Recomendación: `android.allowBackup: false` en `app.json` cuando se haga la build propia, y que la copia
-  real sea la del servidor (docs/SINCRONIZACION.md). **No se cambió `app.json` en esta ronda** (requiere build y decisión).
+  real sea la del servidor (docs/SINCRONIZACION.md). Aplicado el 2026-12-11: `android.allowBackup: false` en `app.json`.
 - **iCloud:** el Keychain puede sincronizarse según la configuración del usuario; mismo criterio: la fuente de verdad será
   el servidor.
 
