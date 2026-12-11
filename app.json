@@ -12,7 +12,10 @@
     "backgroundColor": "#F8FAF8",
     "ios": {
       "bundleIdentifier": "co.buddy.app",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "co.buddy.app",
@@ -27,7 +30,14 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "output": "single",
@@ -75,7 +85,11 @@
           "locationWhenInUsePermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": false
+          "isAndroidForegroundServiceEnabled": false,
+          "locationAlwaysAndWhenInUsePermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
+          "locationAlwaysPermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
         }
       ],
       [
@@ -84,8 +98,12 @@
           "color": "#174A59"
         }
       ],
-      "expo-secure-store",
-      "expo-sqlite",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "BUDDY guarda tus claves de forma segura en este iPhone."
+        }
+      ],
       "expo-status-bar",
       "expo-web-browser"
     ],

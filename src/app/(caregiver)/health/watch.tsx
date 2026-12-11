@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
+import { FEATURES } from '@/config/features';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Pedometer } from 'expo-sensors';
-import { useRouter, type Href } from 'expo-router';
+import { Redirect, useRouter, type Href } from 'expo-router';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -17,7 +18,13 @@ import { useTheme } from '@/theme/provider';
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** Pedometer de Expo Go: histórico en iOS; Android solo ofrece lecturas en primer plano. */
-export default function Watch() {
+/** Función apagada (Futuro): un enlace profundo no la abre (auditoría 2026-12-11, S7). */
+export default function WatchRoute() {
+  if (!FEATURES.watch) return <Redirect href="/" />;
+  return <Watch />;
+}
+
+function Watch() {
   const t = useTheme();
   const router = useRouter();
   const entitled = useHasFeature('watch');

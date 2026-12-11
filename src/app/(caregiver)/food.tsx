@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Redirect } from 'expo-router';
+import { FEATURES } from '@/config/features';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -32,7 +34,13 @@ function Choice<T extends string>(p: { label: string; value: T; onChange: (v: T)
  * Analizar un alimento: el cuidador escribe la tabla nutricional y BUDDY la compara con la norma de etiquetado frontal
  * (evaluador determinista `src/domain/food.ts`). La lectura de la foto de la tabla llega en la Fase 6 ("Pronto").
  */
-export default function FoodAnalysis() {
+/** Función apagada (Futuro): un enlace profundo no la abre (auditoría 2026-12-11, S7). */
+export default function FoodAnalysisRoute() {
+  if (!FEATURES.foodAnalysis) return <Redirect href="/" />;
+  return <FoodAnalysis />;
+}
+
+function FoodAnalysis() {
   const t = useTheme();
   const s = useStyles();
   const elder = useActiveElder();

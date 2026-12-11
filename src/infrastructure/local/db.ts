@@ -16,6 +16,7 @@ import { FEATURES } from '@/config/features';
 
 import { secureStorage } from '../secure-storage';
 import { createAesCipher, createEncryptedStorage } from './encrypted-storage';
+import { deletePhoto } from './media';
 
 import type {
   AccountSettings,
@@ -217,6 +218,14 @@ function write<K extends CollectionName>(coll: K, id: string, patch: Partial<Col
  * contraseña y cerrar la sesión (eliminar cuenta). Las pantallas usan `db.purgeUser`, que sí comprueba al dueño.
  */
 export function purgeAccountData(userId: string) {
+  // Auditoría 2026-12-11 (S6): las fotos (envases, comidas, mensajes) viven fuera de la base; se borran con sus datos.
+  const state = useDb.getState();
+  for (const c of COLLECTIONS) {
+    for (const r of Object.values(state[c]) as { ownerUserId: string; photoUri?: unknown; imageUri?: unknown }[]) {
+      if (r.ownerUserId !== userId) continue;
+      for (const uri of [r.photoUri, r.imageUri]) if (typeof uri === 'string') deletePhoto(uri);
+    }
+  }
   useDb.setState((s) => {
     const next: Partial<DbState> = {};
     for (const c of COLLECTIONS) {
