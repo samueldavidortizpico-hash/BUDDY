@@ -158,6 +158,25 @@ describe('este celular', () => {
   });
 });
 
+it('avisa después de cada escritura, también si falla; leer o registrar el celular no cuenta', async () => {
+  let online = true;
+  const { auth, api } = openApp(cognitoWithUsers(), ({ route }) => (online ? json(route.startsWith('GET') ? 200 : 204, route.startsWith('GET') ? me : undefined) : Promise.reject(new TypeError('Network request failed'))));
+  await auth.login(asCaregiver);
+  const changed = jest.fn();
+  const off = api.onWrite(changed);
+  await api.getMe();
+  await api.registerDevice();
+  expect(changed).not.toHaveBeenCalled();
+  await api.deleteMedication('e-1', 'm-1');
+  expect(changed).toHaveBeenCalledTimes(1);
+  online = false;
+  await expect(api.deleteSchedule('e-1', 'm-1', 's-1')).rejects.toMatchObject({ code: 'NETWORK' });
+  expect(changed).toHaveBeenCalledTimes(2);
+  off();
+  await api.deleteMedication('e-1', 'm-1').catch(() => undefined);
+  expect(changed).toHaveBeenCalledTimes(2);
+});
+
 describe('logout', () => {
   it('desregistra el celular con el token todavía válido y después borra los tokens', async () => {
     const { auth, api, devices } = openApp(cognitoWithUsers(), () => json(204));

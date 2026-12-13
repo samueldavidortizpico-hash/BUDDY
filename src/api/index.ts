@@ -8,7 +8,7 @@ import { secureKeys } from '@/auth/secure-store';
 import { BACKEND_CONFIG } from '@/config/env';
 
 import { circleApi } from './circle';
-import { createApiClient } from './client';
+import { createApiClient, type ApiClient, type ApiRequest } from './client';
 import { consentsApi } from './consents';
 import { devicesApi } from './devices';
 import { eldersApi } from './elders';
@@ -17,7 +17,24 @@ import { meApi } from './me';
 import { medicationsApi } from './medications';
 import { getPushToken } from './push-token';
 
-const api = createApiClient({ baseUrl: BACKEND_CONFIG.aws?.apiBaseUrl ?? null, tokens: authService });
+const http = createApiClient({ baseUrl: BACKEND_CONFIG.aws?.apiBaseUrl ?? null, tokens: authService });
+
+const writeListeners = new Set<() => void>();
+/** Avisa después de cada escritura, también si falló: sin respuesta, pudo llegar igual. La usan los avisos locales. */
+export function onWrite(listener: () => void): () => void {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+}
+const api: ApiClient = {
+  async request<T>(req: ApiRequest<T>) {
+    try {
+      return await http.request(req);
+    } finally {
+      // Registrar o quitar este celular no cambia las tomas.
+      if (req.method !== 'GET' && !req.path.startsWith('/devices/')) writeListeners.forEach((l) => l());
+    }
+  },
+};
 
 export const { getMe, putMe } = meApi(api, () => authService.signOut('wrong_role'));
 

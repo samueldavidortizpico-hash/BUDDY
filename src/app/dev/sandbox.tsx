@@ -36,6 +36,7 @@ import { Chip, Field, Segmented } from '@/components/forms';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { notificationPermission } from '@/infrastructure/notifications';
+import { syncReminders, useReminders } from '@/reminders';
 import { spacing } from '@/theme';
 import { addDays, toISODate } from '@/utils/dates';
 
@@ -193,12 +194,14 @@ function Account({ session, run, busy }: { session: SignedIn; run: Run; busy: bo
           onPress={() =>
             run('registerDevice', async () => {
               await notificationPermission(true);
+              void syncReminders(); // el permiso basta para los avisos locales, aunque registrar falle
               return registerDevice();
             })
           }
         />
       </Card>
 
+      {elder ? <LocalReminders run={run} busy={busy} /> : null}
       {elder ? <Consent run={run} busy={busy} /> : (
         <Card style={s.stack}>
           <AppText variant="h3">Adultos mayores</AppText>
@@ -257,6 +260,20 @@ function Account({ session, run, busy }: { session: SignedIn; run: Run; busy: bo
   );
 }
 
+/** Lo que este celular tiene programado. La app lo revisa sola; el botón es para no esperar. */
+function LocalReminders({ run, busy }: { run: Run; busy: boolean }) {
+  const r = useReminders();
+  return (
+    <Card style={s.stack}>
+      <AppText variant="h3">Avisos en este celular</AppText>
+      <AppText variant="secondary">{`Estado: ${r.status}. Programados: ${r.count}.`}</AppText>
+      {r.until ? <AppText variant="secondary">{`El último: ${toISODate(new Date(r.until))} ${new Date(r.until).toTimeString().slice(0, 5)}`}</AppText> : null}
+      {r.error ? <AppText variant="secondary">{`Pueden no estar al día: ${r.error}`}</AppText> : null}
+      <Button label="Programar avisos ahora" variant="secondary" disabled={busy} onPress={() => run('avisos', async () => { await syncReminders(); return `${useReminders.getState().status}, ${useReminders.getState().count}`; })} />
+    </Card>
+  );
+}
+
 /** Sin el consentimiento del adulto mayor el servidor no genera tomas ni deja verlas. */
 function Consent({ run, busy }: { run: Run; busy: boolean }) {
   const consent = useCareDataConsent();
@@ -277,6 +294,9 @@ function Consent({ run, busy }: { run: Run; busy: boolean }) {
   );
 }
 
+/** "14:05", en la zona de las personas [PRUEBA]. */
+const inTenMinutes = () => new Date(Date.now() + 10 * 60_000).toLocaleTimeString('en-GB', { timeZone: PRUEBA.timeZone, hour: '2-digit', minute: '2-digit' });
+
 const ANSWERS = [['TAKEN', 'Tomada'], ['SKIPPED', 'Omitida'], ['PENDING', 'Deshacer']] as const;
 
 function statusText(o: Occurrence): string {
@@ -296,10 +316,10 @@ function Care({ elderId, canEdit, run, busy }: { elderId: string; canEdit: boole
     occs.reload();
   };
 
-  const addMedication = () =>
+  const addMedication = (times: string[]) =>
     run('medicamento y horario', async () => {
       await saveMedication(elderId, ids.med, { name: '[PRUEBA] Pastilla', form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE' });
-      const { appliesFrom } = await saveSchedule(elderId, ids.med, ids.sched, { times: ['08:00', '23:55'], daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startDate: start });
+      const { appliesFrom } = await saveSchedule(elderId, ids.med, ids.sched, { times, daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startDate: start });
       setIds({ med: randomUUID(), sched: randomUUID() });
       reload();
       return `rige desde ${appliesFrom}`;
@@ -324,7 +344,8 @@ function Care({ elderId, canEdit, run, busy }: { elderId: string; canEdit: boole
         {meds.data?.medications.map((m) => (
           <AppText key={m.medId} variant="body">{`${m.name} · ${m.status} · ${m.schedules.map((h) => h.times.join(', ')).join(' / ') || 'sin horario'}`}</AppText>
         ))}
-        {canEdit ? <Button label="Agregar medicamento [PRUEBA]" disabled={busy} onPress={addMedication} /> : null}
+        {canEdit ? <Button label="Agregar medicamento [PRUEBA]" disabled={busy} onPress={() => addMedication(['08:00', '23:55'])} /> : null}
+        {canEdit ? <Button label="Agregar uno para dentro de 10 min [PRUEBA]" variant="secondary" disabled={busy} onPress={() => addMedication([inTenMinutes()])} /> : null}
         <Button label="Actualizar" variant="secondary" disabled={busy} onPress={reload} />
       </Card>
 

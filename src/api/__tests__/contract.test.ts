@@ -2,6 +2,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
+import { FEATURES } from '@/config/features';
+
 import { SERVER_ERROR_CODES } from '../errors';
 import { ROUTES } from '../routes';
 
@@ -27,6 +29,13 @@ it('la app no usa rutas sin desplegar', () => {
   const pending = [...guide.matchAll(/\*\*NO DESPLEGADA\*\* `([A-Z]+ \S+)`/g)].map((m) => m[1]);
   expect(pending).toHaveLength(guide.split('NO DESPLEGADA').length - 1);
   expect(Object.values(ROUTES).filter((r) => pending.includes(r))).toEqual([]);
+});
+
+it('GET /me aún no dice cuál es el celular activo: la bandera sigue apagada', () => {
+  // Si falla, el contrato ya lo trae: seguir los pasos de src/reminders/displaced.ts y encender FEATURES.displacedDevice.
+  const me = /\n {4}Me:\n([\s\S]*?)\n {4}\S/.exec(yaml)?.[1] ?? '';
+  expect(me).toContain('links');
+  expect(/device/i.test(me)).toBe(FEATURES.displacedDevice);
 });
 
 it('la app conoce exactamente los códigos de error del contrato', () => {

@@ -66,6 +66,9 @@ jest.mock('expo-notifications', () => {
       for (let i = scheduled.length - 1; i >= 0; i--) if (scheduled[i].identifier === id) scheduled.splice(i, 1);
     }),
     scheduleNotificationAsync: jest.fn(async (req: { identifier?: string; content: unknown; trigger: unknown }) => {
+      // Como en los dos sistemas: repetir el identificador reemplaza el aviso.
+      const same = req.identifier === undefined ? -1 : scheduled.findIndex((n) => n.identifier === req.identifier);
+      if (same >= 0) scheduled.splice(same, 1);
       scheduled.push(req);
       return req.identifier ?? String(scheduled.length);
     }),

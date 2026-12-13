@@ -17,6 +17,9 @@ const CHANNEL = 'recordatorios';
 const MED_CHANNEL = 'medicamentos';
 const channelFor = (key: string) => (key.startsWith('med-') ? MED_CHANNEL : CHANNEL);
 const SUMMARY_ID = 'admin-daily-summary';
+/** Avisos de las tomas del servidor: `toma|<adulto mayor>|<dueAt>|<occId>`. El plan local y su limpieza no los tocan. */
+const SERVER_DOSE = 'toma|';
+const isServerDose = (n: { identifier: string }) => n.identifier.startsWith(SERVER_DOSE);
 export const notificationsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
 
 let handlerSet = false;
@@ -89,7 +92,7 @@ async function replacePlan(plan: PlannedNotification[]): Promise<{ state: Permis
   const keep = new Set(plan.map((n) => n.key));
   // Si falla a mitad de camino, un reintento debe reconstruir el plan completo.
   lastSignature = '';
-  await Promise.all(scheduled.filter((n) => n.identifier !== SUMMARY_ID && !keep.has(n.identifier)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+  await Promise.all(scheduled.filter((n) => n.identifier !== SUMMARY_ID && !isServerDose(n) && !keep.has(n.identifier)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
   const existing = new Set(scheduled.map((n) => n.identifier));
   for (const n of plan) {
     if (existing.has(n.key)) await Notifications.cancelScheduledNotificationAsync(n.key);
@@ -115,7 +118,62 @@ export function clearScheduled() {
   return exclusive(async () => {
     if (!notificationsSupported) return;
     lastSignature = '';
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    // La cuenta local y la del servidor son independientes: salir de una no apaga los recordatorios de la otra.
+    const all = await Notifications.getAllScheduledNotificationsAsync();
+    if (all.some(isServerDose)) for (const n of all.filter((x) => !isServerDose(x))) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    else await Notifications.cancelAllScheduledNotificationsAsync();
+  });
+}
+
+export interface ServerDoses {
+  count: number;
+  /** Instante del último aviso programado. */
+  until: string | null;
+  /** Cuántos rechazó el sistema. */
+  failed: number;
+}
+
+/**
+ * Deja programadas exactamente estas tomas, por su instante exacto, y quita cualquier otra del servidor, también las de otra
+ * persona. `null` = no se pudo leer la lista: conserva las que ya había de `elderId`.
+ *
+ * Siempre se vuelven a programar todas, aunque no hayan cambiado: "Forzar detención" en Android borra las alarmas del sistema
+ * y la librería las sigue dando por programadas. Repetir el identificador reemplaza el aviso, no lo duplica.
+ * En la pantalla de bloqueo no va el nombre del medicamento. Quien llama comprueba antes el permiso.
+ */
+export function scheduleServerDoses(elderId: string, doses: { occId: string; dueAt: string }[] | null): Promise<ServerDoses> {
+  return exclusive(async () => {
+    const mine = `${SERVER_DOSE}${elderId}|`;
+    const existing = (await Notifications.getAllScheduledNotificationsAsync()).filter(isServerDose).map((n) => n.identifier);
+    const wanted = doses ? doses.map((d) => `${mine}${d.dueAt}|${d.occId}`) : existing.filter((id) => id.startsWith(mine)).sort();
+    for (const id of existing) if (!wanted.includes(id)) await Notifications.cancelScheduledNotificationAsync(id);
+    const result: ServerDoses = { count: 0, until: null, failed: 0 };
+    for (const id of wanted) {
+      const dueAt = id.split('|')[2];
+      const date = new Date(dueAt);
+      if (date.getTime() <= Date.now()) continue;
+      // El último lo dice: después de él no hay más avisos hasta que alguien abra la app.
+      const body = id === wanted.at(-1) ? 'Abre BUDDY para ver cuál es y para que siga recordándote.' : 'Abre BUDDY para ver cuál es.';
+      try {
+        await Notifications.scheduleNotificationAsync({
+          identifier: id,
+          content: { title: 'Hora de tu medicamento', body, sound: true },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: MED_CHANNEL },
+        });
+        result.count++;
+        result.until = dueAt;
+      } catch {
+        result.failed++;
+      }
+    }
+    return result;
+  });
+}
+
+export function cancelServerDoses(): Promise<void> {
+  return exclusive(async () => {
+    if (!notificationsSupported) return;
+    for (const n of (await Notifications.getAllScheduledNotificationsAsync()).filter(isServerDose)) await Notifications.cancelScheduledNotificationAsync(n.identifier);
   });
 }
 
