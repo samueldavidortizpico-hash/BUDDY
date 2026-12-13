@@ -2,7 +2,7 @@
 openapi: 3.0.3
 info:
   title: BUDDY API
-  version: 0.7.0
+  version: 0.8.0
   description: Primer corte y etapa 2 (entregas D, E y F). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
@@ -30,7 +30,7 @@ components:
           type: string
           enum: [UNAUTHORIZED, PROFILE_NOT_FOUND, NOT_FOUND, INVALID_BODY, INVALID_PUSH_TOKEN,
                  DEVICE_LIMIT_REACHED, CONFLICT, ROLE_NOT_ALLOWED, CONSENT_PENDING, PLAN_REQUIRED, THROTTLED,
-                 INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, INTERNAL]
+                 INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, OCCURRENCE_FUTURE_DAY, INTERNAL]
         message: { type: string }
         requestId: { type: string }
     Link:
@@ -802,7 +802,8 @@ paths:
     put:
       summary: Marcar una toma (TAKEN, SKIPPED) o deshacer (PENDING). El adulto mayor siempre; ADMIN y NURSE, con consentimiento.
       description: >
-        Hasta 7 días hacia atrás. La primera respuesta se acepta aunque la versión sea vieja o la toma se haya cancelado
+        Solo tomas de hoy y hasta 7 días hacia atrás. Hoy es el día local del adulto mayor; una de hoy se puede marcar aunque
+        falte su hora. De mañana en adelante, 400 OCCURRENCE_FUTURE_DAY sin cambiar nada. La primera respuesta se acepta aunque la versión sea vieja o la toma se haya cancelado
         mientras el celular estaba sin red. Repetir la misma respuesta responde 200 sin escribir y conserva la primera.
         Cambiar una respuesta ya dada exige la versión actual y queda auditado.
       requestBody:
@@ -813,7 +814,7 @@ paths:
           description: La toma, con su versión actual
           content: { application/json: { schema: { $ref: "#/components/schemas/Occurrence" } } }
         "400":
-          description: Cuerpo o identificador inválido, answeredAt fuera de rango o toma de hace más de 7 días (INVALID_BODY).
+          description: Cuerpo o identificador inválido, answeredAt fuera de rango o toma de hace más de 7 días (INVALID_BODY); toma de mañana en adelante (OCCURRENCE_FUTURE_DAY).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":

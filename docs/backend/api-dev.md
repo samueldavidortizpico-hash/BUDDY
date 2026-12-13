@@ -203,9 +203,16 @@ GET /elders/{elderId}/occurrences?from=2026-12-13&to=2026-12-19
   `403 CONSENT_PENDING`, también el ADMIN. La app del adulto mayor debe cancelar entonces sus avisos locales.
 - **Cambiar la `timeZone`** del adulto mayor mueve las tomas desde mañana; las de hoy conservan su instante.
 
-## Marcar una toma (entrega F, contrato 0.7.0)
+**No probado en dev:**
 
-**Desplegada en dev el 2026-12-13** (versión 4c0ad06).
+- **Un cambio de hora real** (horario de verano). Solo en pruebas locales, con Nueva York el 2027-03-14 y el 2027-11-07. Bogotá no
+  cambia de hora.
+- **El borrado automático a los 90 días** (TTL de DynamoDB). Se comprobó que cada toma lleva la fecha de vencimiento correcta, no
+  que DynamoDB la borre. Puede tardar unos días después de vencer; la API no deja consultar más de 90 días atrás.
+
+## Marcar una toma (entrega F, contrato 0.8.0)
+
+**Desplegada en dev el 2026-12-13** (versión 4c0ad06; el límite de días, en a8df1b7).
 
 ```json
 PUT /elders/{elderId}/occurrences/20261213-0800-0b6f…-91ac…
@@ -214,6 +221,9 @@ PUT /elders/{elderId}/occurrences/20261213-0800-0b6f…-91ac…
 
 - **`status`:** `TAKEN`, `SKIPPED` o `PENDING` (deshacer). Responde la toma con `answeredAt`, `answeredRole` (`SELF`, `ADMIN`,
   `NURSE`), `answeredClient` (`ELDER_APP`, `CAREGIVER_APP`) y su `version` nueva.
+- **Qué días:** las de hoy, aunque falte su hora, y hasta 7 días atrás. "Hoy" es el campo `today` de la lista, no la fecha del
+  celular. De mañana en adelante: `400 OCCURRENCE_FUTURE_DAY` y nada cambia. La app no debe mostrar los botones en esas tomas. Si
+  llega este error, quitar la respuesta de la cola y avisar; no reintentar.
 - **Sin red:** guardar en el celular la respuesta con su hora y enviarla al volver, con `answeredAt`. Entra aunque el cuidador
   haya editado o cancelado la toma mientras tanto: la primera respuesta nunca se pierde. Hasta 7 días hacia atrás.
 - **Repetir la misma petición** responde `200` sin cambiar nada: se puede reintentar siempre.
@@ -294,6 +304,7 @@ Los errores de la API (los produce la Lambda) siempre tienen esta forma:
   `DEVICE_LIMIT_REACHED`, `CONFLICT`, `ROLE_NOT_ALLOWED`, `CONSENT_PENDING`, `PLAN_REQUIRED`, `THROTTLED`, `INTERNAL`
   (500, sin detalles). Entrega C: `INVITE_INVALID` (404, el mismo para código inexistente, vencido, usado o revocado) e
   `INVITE_LIMIT_REACHED` (409). Entrega D: `VERSION_CONFLICT` y `CARE_LIMIT_REACHED` (409).
+  Contrato 0.8.0: `OCCURRENCE_FUTURE_DAY` (400).
 - **Excepción:** si falta el token, o es inválido o está vencido, responde API Gateway antes de la Lambda:
   `401` con cuerpo `{"message":"Unauthorized"}`, **sin `code` ni `requestId`**. Lo mismo para el `429` del límite del stage.
   La app debe tratar todo `401` como "volver a iniciar sesión o refrescar el token", tenga `code` o no.

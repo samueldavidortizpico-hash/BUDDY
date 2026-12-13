@@ -1,7 +1,7 @@
 # Contrato del backend (copia)
 
-`openapi.yaml` y `api-dev.md` son una **copia sin cambios** de `buddy-backend/docs/`, commit `4360437` (2026-12-13, contrato
-0.7.0). No se editan aquí: se cambian en el backend y se vuelven a copiar. Los enlaces a otros documentos apuntan al repo
+`openapi.yaml` y `api-dev.md` son una **copia sin cambios** de `buddy-backend/docs/`, commit `14417ad` (2026-12-13, contrato
+0.8.0). No se editan aquí: se cambian en el backend y se vuelven a copiar. Los enlaces a otros documentos apuntan al repo
 del backend.
 
 `src/api/__tests__/contract.test.ts` falla si la app usa una ruta que no está en `openapi.yaml`, o una que `api-dev.md`
