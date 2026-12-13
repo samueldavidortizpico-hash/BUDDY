@@ -1,0 +1,727 @@
+# Fuente: docs/plan-v0.md sección B (aprobada 2026-12-04).
+openapi: 3.0.3
+info:
+  title: BUDDY API
+  version: 0.5.0
+  description: Primer corte y etapa 2 (entrega D). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
+servers:
+  - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
+    variables:
+      apiId: { default: pendiente }
+security:
+  - cognitoJwt: []
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Access token de Cognito (token_use=access). Los ID tokens se rechazan.
+        El app client NO tiene USER_PASSWORD_AUTH: la app inicia sesión con USER_AUTH (primer factor PASSWORD) o con SRP.
+        Cliente de cuidadores: sin rotación, se refresca con REFRESH_TOKEN_AUTH. Cliente de adultos mayores: solo SRP,
+        refresh de 365 días con rotación (GetTokensFromRefreshToken). Flujo completo y errores: docs/api-dev.md.
+  schemas:
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          enum: [UNAUTHORIZED, PROFILE_NOT_FOUND, NOT_FOUND, INVALID_BODY, INVALID_PUSH_TOKEN,
+                 DEVICE_LIMIT_REACHED, CONFLICT, ROLE_NOT_ALLOWED, CONSENT_PENDING, PLAN_REQUIRED, THROTTLED,
+                 INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, INTERNAL]
+        message: { type: string }
+        requestId: { type: string }
+    Link:
+      type: object
+      required: [otherUserId, direction, status, isPrimary, linkRole]
+      properties:
+        otherUserId: { type: string }
+        direction: { type: string, enum: [CARES_FOR, CARED_BY] }
+        status: { type: string, enum: [PENDING, ACTIVE, REVOKED] }
+        isPrimary: { type: boolean }
+        linkRole:
+          type: string
+          nullable: true
+          enum: [ADMIN, FAMILY, NURSE, null]
+          description: ADMIN = cuidador principal. null = rol no reconocido por el servidor (sin permisos).
+    Profile:
+      type: object
+      required: [userId, role, displayName, locale, timeZone]
+      properties:
+        userId: { type: string }
+        role: { type: string, enum: [CAREGIVER, ELDER] }
+        displayName: { type: string }
+        locale: { type: string, enum: [es, en] }
+        timeZone: { type: string, description: Nombre IANA }
+    Me:
+      allOf:
+        - $ref: "#/components/schemas/Profile"
+        - type: object
+          required: [links]
+          properties:
+            links: { type: array, items: { $ref: "#/components/schemas/Link" } }
+    MeIn:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80, description: Se recortan espacios; sin caracteres de control. }
+        locale: { type: string, enum: [es, en], description: "Al crear, por defecto es." }
+        timeZone: { type: string, maxLength: 64, description: "Nombre IANA (no desplazamientos). Al crear, por defecto America/Bogota." }
+    ElderCreated:
+      type: object
+      required: [elderId, loginId]
+      properties:
+        elderId: { type: string }
+        loginId: { type: string, description: "10 caracteres base32 Crockford. La app inicia sesión con <loginId>@elder.buddy.invalid." }
+        temporaryPassword:
+          type: string
+          description: >
+            Solo en la primera respuesta 201. Nunca en un reintento (200) ni si el usuario ya existía: para otra,
+            POST /elders/{elderId}/temporary-password. Vence a las 24 h; Cognito exige cambiarla (NEW_PASSWORD_REQUIRED).
+    Elder:
+      type: object
+      required: [elderId, displayName, locale, timeZone, gender, birthYear, notes, phone]
+      properties:
+        elderId: { type: string }
+        displayName: { type: string }
+        locale: { type: string, enum: [es, en] }
+        timeZone: { type: string, description: "Zona IANA del adulto mayor: rige sus horarios, nunca la del cuidador." }
+        gender: { type: string, nullable: true, enum: [FEMALE, MALE, OTHER, UNDISCLOSED, null] }
+        birthYear: { type: integer, nullable: true }
+        notes: { type: string, nullable: true }
+        phone: { type: string, nullable: true, description: E.164. Solo lo ven los vinculados; nunca va en push ni en logs. }
+        loginId: { type: string, nullable: true, description: Solo para el ADMIN. }
+    ElderPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        locale: { type: string, enum: [es, en] }
+        timeZone: { type: string, maxLength: 64 }
+        gender: { type: string, enum: [FEMALE, MALE, OTHER, UNDISCLOSED] }
+        birthYear: { type: integer, minimum: 1900, maximum: 2100 }
+        notes: { type: string, maxLength: 500 }
+        phone: { type: string, pattern: "^\\+[1-9]\\d{6,14}$" }
+    Consent:
+      type: object
+      required: [type, status, textVersion, grantedAt, revokedAt]
+      properties:
+        type: { type: string, enum: [CARE_DATA] }
+        status: { type: string, enum: [NONE, GRANTED, REVOKED] }
+        textVersion: { type: string, nullable: true }
+        grantedAt: { type: string, nullable: true, format: date-time }
+        revokedAt: { type: string, nullable: true, format: date-time }
+    ConsentIn:
+      type: object
+      additionalProperties: false
+      required: [textVersion]
+      properties:
+        textVersion: { type: string, pattern: "^[\\w.-]{1,32}$", description: Versión del texto que el adulto mayor leyó. }
+    InviteIn:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [FAMILY, NURSE], description: "Nunca ELDER: el adulto mayor solo se da de alta con POST /elders." }
+    InviteCreated:
+      type: object
+      required: [inviteId, code, kind, expiresAt]
+      properties:
+        inviteId: { type: string }
+        code:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{8}$"
+          description: >
+            Solo en esta respuesta (no-store): el servidor guarda únicamente su sha256. Un solo uso, vence a los 30 min.
+            La app puede mostrarlo como ABCD-EFGH; al canjear valen minúsculas, guiones y espacios.
+        kind: { type: string, enum: [FAMILY, NURSE] }
+        expiresAt: { type: string, format: date-time }
+    Invite:
+      type: object
+      required: [inviteId, kind, createdAt, expiresAt]
+      properties:
+        inviteId: { type: string }
+        kind: { type: string, enum: [FAMILY, NURSE] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    RedeemIn:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, maxLength: 32 }
+        displayName: { type: string, minLength: 1, maxLength: 80, description: "Obligatorio solo si quien canjea aún no tiene perfil (queda CAREGIVER)." }
+    Redeemed:
+      type: object
+      required: [elderId, linkRole]
+      properties:
+        elderId: { type: string }
+        linkRole: { type: string, enum: [FAMILY, NURSE] }
+    ElderLink:
+      type: object
+      required: [caregiverId, displayName, linkRole, isPrimary, status, escalationOrder]
+      properties:
+        caregiverId: { type: string }
+        displayName: { type: string, nullable: true }
+        linkRole: { type: string, nullable: true, enum: [ADMIN, FAMILY, NURSE, null] }
+        isPrimary: { type: boolean }
+        status: { type: string, enum: [PENDING, ACTIVE] }
+        escalationOrder: { type: integer }
+    PrimaryIn:
+      type: object
+      additionalProperties: false
+      required: [caregiverId]
+      properties:
+        caregiverId: { type: string, description: Un vínculo ACTIVE FAMILY o NURSE del mismo adulto mayor. }
+    MedicationIn:
+      type: object
+      additionalProperties: false
+      required: [name, form, doseAmount, doseUnit, status]
+      description: >
+        Reemplaza el medicamento entero: un opcional que no se envía queda borrado. El servidor guarda lo que escribió el
+        cuidador; no valida dosis ni busca repetidos o interacciones.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        strength: { type: string, minLength: 1, maxLength: 40, description: "Texto libre, por ejemplo 50 mg. No se interpreta." }
+        form: { type: string, enum: [TABLET, CAPSULE, SYRUP, DROPS, CREAM, INJECTION, PATCH, OTHER] }
+        doseAmount: { type: number, exclusiveMinimum: true, minimum: 0, maximum: 1000000, multipleOf: 0.001 }
+        doseUnit: { type: string, enum: [UNIT, ML, DROPS, APPLICATION] }
+        instructions: { type: string, minLength: 1, maxLength: 500 }
+        status: { type: string, enum: [ACTIVE, PAUSED] }
+        version: { type: integer, minimum: 1, description: "La que leyó la app. Obligatoria al editar; no enviarla al crear." }
+    ScheduleIn:
+      type: object
+      additionalProperties: false
+      required: [times, daysOfWeek, startDate]
+      description: Reemplaza el horario entero. Horas y fechas locales del adulto mayor (su timeZone), sin zona en el valor.
+      properties:
+        times: { type: array, minItems: 1, maxItems: 24, uniqueItems: true, items: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" } }
+        daysOfWeek: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, description: "0 = domingo … 6 = sábado. Todos los días = los siete.", items: { type: integer, minimum: 0, maximum: 6 } }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, description: "Inclusive, no anterior a startDate. Sin ella, no termina." }
+        version: { type: integer, minimum: 1, description: "La que leyó la app. Obligatoria al editar; no enviarla al crear." }
+    Medication:
+      type: object
+      required: [medId, name, form, doseAmount, doseUnit, status, version, updatedAt]
+      description: Los opcionales vacíos no aparecen.
+      properties:
+        medId: { type: string, format: uuid }
+        name: { type: string }
+        strength: { type: string }
+        form: { type: string, enum: [TABLET, CAPSULE, SYRUP, DROPS, CREAM, INJECTION, PATCH, OTHER] }
+        doseAmount: { type: number }
+        doseUnit: { type: string, enum: [UNIT, ML, DROPS, APPLICATION] }
+        instructions: { type: string }
+        status: { type: string, enum: [ACTIVE, PAUSED] }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    Schedule:
+      type: object
+      required: [medId, schedId, times, daysOfWeek, startDate, version, updatedAt]
+      properties:
+        medId: { type: string, format: uuid }
+        schedId: { type: string, format: uuid }
+        times: { type: array, description: En orden, items: { type: string } }
+        daysOfWeek: { type: array, description: En orden, items: { type: integer } }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    Medications:
+      type: object
+      required: [configVersion, timeZone, medications]
+      properties:
+        configVersion: { type: integer, description: Sube con cada cambio de medicamentos u horarios de esta persona. }
+        timeZone: { type: string, description: Zona IANA del adulto mayor. Rige todas las horas. }
+        medications:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Medication"
+              - type: object
+                required: [schedules]
+                properties:
+                  schedules: { type: array, items: { $ref: "#/components/schemas/Schedule" } }
+    DeviceIn:
+      type: object
+      additionalProperties: false
+      required: [expoPushToken, platform]
+      properties:
+        expoPushToken: { type: string, maxLength: 200 }
+        platform: { type: string, enum: [ios, android] }
+        appVersion: { type: string, maxLength: 32 }
+  responses:
+    Unauthorized:
+      description: Falta el token o es inválido (lo responde API Gateway o la Lambda si token_use != access).
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NoProfile:
+      description: Autenticado en Cognito, pero sin perfil en BUDDY.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Throttled:
+      description: Límite de peticiones del stage, o contador por usuario/IP/invitación de una ruta sensible (THROTTLED).
+    NotFound:
+      description: Recurso inexistente o ajeno; misma respuesta en ambos casos (NOT_FOUND).
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    BadRequest:
+      description: Cuerpo inválido (INVALID_BODY). Cuerpo máximo de 2 KB.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  parameters:
+    elderId:
+      name: elderId
+      in: path
+      required: true
+      schema: { type: string }
+    medId:
+      name: medId
+      in: path
+      required: true
+      description: UUID que genera la app al crear el medicamento. Repetirlo en un reintento no crea otro.
+      schema: { type: string, format: uuid }
+    schedId:
+      name: schedId
+      in: path
+      required: true
+      description: UUID que genera la app al crear el horario.
+      schema: { type: string, format: uuid }
+    consentType:
+      name: type
+      in: path
+      required: true
+      schema: { type: string, enum: [CARE_DATA] }
+paths:
+  /health:
+    get:
+      security: []
+      summary: Liveness. Público, sin datos de usuarios.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  version: { type: string, description: commit desplegado }
+  /me:
+    get:
+      summary: Perfil, rol y vínculos del llamante, leídos de DynamoDB.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    put:
+      summary: Crea el perfil CAREGIVER del llamante o lo actualiza. Idempotente.
+      description: >
+        El userId sale del token. Lo omitido no cambia al actualizar. Cuerpo máximo de 2 KB.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MeIn" } } }
+      responses:
+        "200":
+          description: Perfil guardado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Profile" } } }
+        "400":
+          description: Cuerpo inválido (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: El llamante es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /devices/{deviceId}:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: UUID que la app genera una vez por instalación.
+        schema: { type: string, format: uuid }
+    put:
+      summary: Registra o actualiza un dispositivo propio. Idempotente.
+      description: >
+        El dueño es siempre el `sub` del JWT. Si el token Expo pertenecía a otro dispositivo,
+        pasa a este. La respuesta nunca devuelve el token.
+        Un adulto mayor tiene un solo celular: registrar otro borra los anteriores en la misma escritura (D7).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DeviceIn" } } }
+      responses:
+        "204": { description: Guardado }
+        "400":
+          description: Cuerpo inválido (INVALID_BODY) o token Expo con formato inválido (INVALID_PUSH_TOKEN). Cuerpo máximo de 2 KB.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "409":
+          description: >
+            Ya hay 10 dispositivos registrados (DEVICE_LIMIT_REACHED), o hubo una escritura concurrente
+            sobre el mismo dispositivo o token (CONFLICT). En ese caso el cliente puede reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      summary: Borra un dispositivo propio. Idempotente.
+      responses:
+        "204": { description: Borrado, o ya no existía }
+        "400":
+          description: deviceId no es un UUID (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders:
+    post:
+      summary: El cuidador da de alta a un adulto mayor (sin correo) y queda como su ADMIN.
+      description: >
+        Crea el usuario de Cognito <loginId>@elder.buddy.invalid sin enviar nada. El 2.º adulto mayor como ADMIN exige
+        plan con multi_elder. Límite: 10 altas por cuidador cada 24 h.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9-]{8,64}$" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MeIn" } } }
+      responses:
+        "201":
+          description: Creado. Lleva Cache-Control no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ElderCreated" } } }
+        "200":
+          description: Reintento con la misma Idempotency-Key y el mismo cuerpo. Sin contraseña.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ElderCreated" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND), es un adulto mayor (ROLE_NOT_ALLOWED) o su plan no lo permite (PLAN_REQUIRED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Idempotency-Key usada con otro cuerpo, o alta concurrente (CONFLICT).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      summary: Perfil del adulto mayor. ADMIN siempre; FAMILY y NURSE con su consentimiento.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Elder" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/profile:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    put:
+      summary: El ADMIN actualiza el perfil (solo los campos enviados). Queda auditado con los nombres de campo.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ElderPatch" } } }
+      responses:
+        "200":
+          description: Perfil actualizado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Elder" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Escritura concurrente (CONFLICT); reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/temporary-password:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    post:
+      summary: El ADMIN emite una contraseña temporal nueva y cierra las sesiones del adulto mayor.
+      description: >
+        Límite: 5 por ADMIN cada hora. Queda auditado (quién, cuándo, a quién; nunca la contraseña). Los access tokens
+        ya emitidos siguen valiendo hasta que vencen (60 min).
+      responses:
+        "200":
+          description: Lleva Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [temporaryPassword]
+                properties:
+                  temporaryPassword: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/consents/{type}:
+    parameters: [{ $ref: "#/components/parameters/consentType" }]
+    get:
+      summary: Estado del consentimiento del titular (solo el adulto mayor).
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Consent" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    put:
+      summary: El adulto mayor acepta desde su propia cuenta (grantedBy SELF).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConsentIn" } } }
+      responses:
+        "200":
+          description: Aceptado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Consent" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      summary: El adulto mayor revoca. FAMILY y NURSE pierden el acceso en la siguiente petición. Idempotente.
+      responses:
+        "204": { description: Revocado, o no había consentimiento vigente }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/invites:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    post:
+      summary: El ADMIN crea una invitación FAMILY o NURSE (código de un solo uso, 30 min).
+      description: >
+        FAMILY exige plan con multi_family y NURSE plan con nurse (plan del ADMIN). Máximo 10 vigentes por adulto mayor.
+        Queda auditado. No depende del consentimiento del adulto mayor (pero FAMILY y NURSE no verán nada sin él).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InviteIn" } } }
+      responses:
+        "201":
+          description: Creada. Lleva Cache-Control no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/InviteCreated" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND), cliente equivocado (ROLE_NOT_ALLOWED) o el plan no lo permite (PLAN_REQUIRED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Ya hay 10 invitaciones vigentes (INVITE_LIMIT_REACHED), o escritura concurrente (CONFLICT).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    get:
+      summary: El ADMIN lista las invitaciones vigentes (nunca el código).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invites]
+                properties:
+                  invites: { type: array, items: { $ref: "#/components/schemas/Invite" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/invites/{inviteId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: inviteId, in: path, required: true, schema: { type: string } }
+    delete:
+      summary: El ADMIN revoca una invitación. Idempotente.
+      responses:
+        "204": { description: Revocada, o ya no existía (canjeada, vencida o revocada) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Escritura concurrente (CONFLICT); reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /invites/redeem:
+    post:
+      summary: Canjea un código y crea el vínculo FAMILY o NURSE con el adulto mayor.
+      description: >
+        Solo por el cliente de cuidadores y nunca un adulto mayor. Sin perfil, se crea como CAREGIVER (displayName
+        obligatorio). Límites en 30 min: 10 intentos por usuario, 30 por IP y 5 por código; los fallidos también cuentan.
+        Se revalida el plan del ADMIN. Respuesta sin datos del adulto mayor: GET /elders/{elderId} responde 403
+        CONSENT_PENDING hasta que él acepte compartir.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RedeemIn" } } }
+      responses:
+        "200":
+          description: Vinculado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Redeemed" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Es un adulto mayor o usa su cliente (ROLE_NOT_ALLOWED), o el plan del ADMIN ya no lo permite (PLAN_REQUIRED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Código inexistente, mal escrito, vencido, ya usado o revocado (INVITE_INVALID, siempre igual).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Ya está vinculado a ese adulto mayor, o el código se canjeó a la vez desde otro lado (CONFLICT).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/links:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      summary: El ADMIN lista los vínculos no revocados, con el nombre de cada cuidador.
+      responses:
+        "200":
+          description: OK, en orden de escalamiento.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [links]
+                properties:
+                  links: { type: array, items: { $ref: "#/components/schemas/ElderLink" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/links/{caregiverId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: caregiverId, in: path, required: true, schema: { type: string } }
+    delete:
+      summary: El ADMIN quita a otro cuidador; FAMILY o NURSE se quitan a sí mismos. Queda auditado.
+      responses:
+        "204": { description: Revocado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >
+            El ADMIN intenta quitarse a sí mismo (primero PUT /elders/{elderId}/primary), o escritura concurrente (CONFLICT).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/primary:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    put:
+      summary: El ADMIN traspasa el principal a un FAMILY o NURSE activo; él queda FAMILY. Una transacción, auditada.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PrimaryIn" } } }
+      responses:
+        "204": { description: Traspasado }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Escritura concurrente o datos incoherentes (CONFLICT).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/medications:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      summary: Medicamentos con sus horarios. El ADMIN siempre; el adulto mayor, FAMILY y NURSE, con consentimiento.
+      description: Sin consentimiento son borradores que solo ve el ADMIN. Lo borrado no aparece.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Medications" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/medications/{medId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { $ref: "#/components/parameters/medId" }
+    put:
+      summary: El ADMIN crea o edita un medicamento. También lo pausa y lo reanuda (status). Queda auditado con los nombres de campo.
+      description: >
+        Enviar el mismo contenido otra vez responde 200 sin escribir. Lo borrado no se puede editar ni volver a crear con
+        el mismo id (404). Cuerpo máximo de 4 KB.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MedicationIn" } } }
+      responses:
+        "200":
+          description: Guardado, con su versión nueva
+          content: { application/json: { schema: { $ref: "#/components/schemas/Medication" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT si otro celular lo cambió (volver a leer, nunca reintentar a ciegas); CARE_LIMIT_REACHED si se llegó al tope técnico; CONFLICT si hay escrituras concurrentes (reintentar).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      summary: El ADMIN borra el medicamento y sus horarios. Idempotente.
+      responses:
+        "204": { description: "Borrado, o ya no existía" }
+        "400":
+          description: El id no es un UUID (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Escritura concurrente (CONFLICT); reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/medications/{medId}/schedules/{schedId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { $ref: "#/components/parameters/medId" }
+      - { $ref: "#/components/parameters/schedId" }
+    put:
+      summary: El ADMIN crea o edita un horario. Queda auditado con los nombres de campo.
+      description: >
+        Enviar el mismo contenido otra vez responde 200 sin escribir. Lo borrado no se puede editar ni volver a crear con
+        el mismo id (404). Cuerpo máximo de 4 KB.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleIn" } } }
+      responses:
+        "200":
+          description: Guardado, con su versión nueva
+          content: { application/json: { schema: { $ref: "#/components/schemas/Schedule" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT si otro celular lo cambió (volver a leer, nunca reintentar a ciegas); CARE_LIMIT_REACHED si se llegó al tope técnico; CONFLICT si hay escrituras concurrentes (reintentar).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      summary: El ADMIN borra un horario. Idempotente.
+      responses:
+        "204": { description: "Borrado, o ya no existía" }
+        "400":
+          description: El id no es un UUID (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Escritura concurrente (CONFLICT); reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
