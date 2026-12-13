@@ -33,6 +33,8 @@ yarn-error.*
 # local env files
 .env*
 !.env.example
+# Identificadores públicos del servidor de desarrollo
+!.env.development
 
 # typescript
 *.tsbuildinfo

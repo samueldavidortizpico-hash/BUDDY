@@ -17,7 +17,8 @@ export interface AwsConfig {
   /** Sin barra final: `https://api.ejemplo.com/v1`. */
   apiBaseUrl: string;
   userPoolId: string;
-  userPoolClientId: string;
+  /** Un cliente por rol. Con el equivocado, la API responde 403 ROLE_NOT_ALLOWED en todas las rutas. */
+  clientIds: { caregiver: string; elder: string };
 }
 
 export interface BackendConfig {
@@ -33,7 +34,8 @@ export interface RawEnv {
   apiBaseUrl?: string;
   region?: string;
   userPoolId?: string;
-  userPoolClientId?: string;
+  caregiverClientId?: string;
+  elderClientId?: string;
 }
 
 const REGION = /^[a-z]{2}(-gov)?-[a-z]+-\d+$/;
@@ -50,18 +52,20 @@ export function parseBackendConfig(raw: RawEnv): BackendConfig {
   const region = raw.region?.trim() ?? '';
   const apiBaseUrl = (raw.apiBaseUrl?.trim() ?? '').replace(/\/+$/, '');
   const userPoolId = raw.userPoolId?.trim() ?? '';
-  const userPoolClientId = raw.userPoolClientId?.trim() ?? '';
+  const caregiver = raw.caregiverClientId?.trim() ?? '';
+  const elder = raw.elderClientId?.trim() ?? '';
 
   const problems: string[] = [];
   if (!REGION.test(region)) problems.push('EXPO_PUBLIC_AWS_REGION');
   if (!HTTPS_URL.test(apiBaseUrl)) problems.push('EXPO_PUBLIC_API_BASE_URL');
   // El id del pool lleva su región delante ("us-east-2_AbC123"): si no coincide, el emisor de los tokens tampoco.
   if (POOL_ID.exec(userPoolId)?.[1] !== region) problems.push('EXPO_PUBLIC_COGNITO_USER_POOL_ID');
-  if (!CLIENT_ID.test(userPoolClientId)) problems.push('EXPO_PUBLIC_COGNITO_CLIENT_ID');
+  if (!CLIENT_ID.test(caregiver)) problems.push('EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID');
+  if (!CLIENT_ID.test(elder) || elder === caregiver) problems.push('EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID');
 
   return problems.length
     ? { backend: 'aws', aws: null, problems }
-    : { backend: 'aws', aws: { region, apiBaseUrl, userPoolId, userPoolClientId }, problems };
+    : { backend: 'aws', aws: { region, apiBaseUrl, userPoolId, clientIds: { caregiver, elder } }, problems };
 }
 
 export const BACKEND_CONFIG: BackendConfig = parseBackendConfig({
@@ -69,5 +73,6 @@ export const BACKEND_CONFIG: BackendConfig = parseBackendConfig({
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL,
   region: process.env.EXPO_PUBLIC_AWS_REGION,
   userPoolId: process.env.EXPO_PUBLIC_COGNITO_USER_POOL_ID,
-  userPoolClientId: process.env.EXPO_PUBLIC_COGNITO_CLIENT_ID,
+  caregiverClientId: process.env.EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID,
+  elderClientId: process.env.EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID,
 });

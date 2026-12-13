@@ -6,7 +6,8 @@ const VALID = {
   apiBaseUrl: 'https://api.example.test/v1/',
   region: 'us-east-2',
   userPoolId: 'us-east-2_AbCdEf123',
-  userPoolClientId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
+  caregiverClientId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
+  elderClientId: 'z1b2c3d4e5f6g7h8i9j0k1l2m3',
 };
 
 describe('configuración del servidor por entorno', () => {
@@ -15,14 +16,14 @@ describe('configuración del servidor por entorno', () => {
     expect(parseBackendConfig({ backend: ' local ' })).toEqual({ backend: 'local', aws: null, problems: [] });
   });
 
-  it('un valor desconocido (por ejemplo el antiguo "supabase") vuelve a local y lo avisa', () => {
-    expect(parseBackendConfig({ backend: 'supabase' })).toEqual({ backend: 'local', aws: null, problems: ['EXPO_PUBLIC_BACKEND'] });
+  it('un valor desconocido vuelve a local y lo avisa', () => {
+    expect(parseBackendConfig({ backend: 'otro' })).toEqual({ backend: 'local', aws: null, problems: ['EXPO_PUBLIC_BACKEND'] });
   });
 
   it('con aws y todo válido devuelve la configuración y quita la barra final de la URL', () => {
     expect(parseBackendConfig(VALID)).toEqual({
       backend: 'aws',
-      aws: { region: 'us-east-2', apiBaseUrl: 'https://api.example.test/v1', userPoolId: 'us-east-2_AbCdEf123', userPoolClientId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3' },
+      aws: { region: 'us-east-2', apiBaseUrl: 'https://api.example.test/v1', userPoolId: 'us-east-2_AbCdEf123', clientIds: { caregiver: 'a1b2c3d4e5f6g7h8i9j0k1l2m3', elder: 'z1b2c3d4e5f6g7h8i9j0k1l2m3' } },
       problems: [],
     });
   });
@@ -31,7 +32,7 @@ describe('configuración del servidor por entorno', () => {
     expect(parseBackendConfig({ backend: 'aws' })).toEqual({
       backend: 'aws',
       aws: null,
-      problems: ['EXPO_PUBLIC_AWS_REGION', 'EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_COGNITO_USER_POOL_ID', 'EXPO_PUBLIC_COGNITO_CLIENT_ID'],
+      problems: ['EXPO_PUBLIC_AWS_REGION', 'EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_COGNITO_USER_POOL_ID', 'EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID', 'EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID'],
     });
   });
 
@@ -44,11 +45,15 @@ describe('configuración del servidor por entorno', () => {
   });
 
   it('rechaza un id de cliente con caracteres inválidos', () => {
-    expect(parseBackendConfig({ ...VALID, userPoolClientId: 'secreto con espacios' }).problems).toEqual(['EXPO_PUBLIC_COGNITO_CLIENT_ID']);
+    expect(parseBackendConfig({ ...VALID, caregiverClientId: 'secreto con espacios' }).problems).toEqual(['EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID']);
+  });
+
+  it('rechaza el mismo cliente para los dos roles', () => {
+    expect(parseBackendConfig({ ...VALID, elderClientId: VALID.caregiverClientId }).problems).toEqual(['EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID']);
   });
 
   it('los problemas nunca incluyen los valores, solo el nombre de la variable', () => {
-    const r = parseBackendConfig({ ...VALID, userPoolClientId: 'valor-que-no-debe-salir' });
+    const r = parseBackendConfig({ ...VALID, elderClientId: 'valor-que-no-debe-salir' });
     expect(JSON.stringify(r.problems)).not.toContain('valor-que-no-debe-salir');
   });
 });
