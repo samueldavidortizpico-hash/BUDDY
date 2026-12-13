@@ -2,8 +2,8 @@
 openapi: 3.0.3
 info:
   title: BUDDY API
-  version: 0.5.0
-  description: Primer corte y etapa 2 (entrega D). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
+  version: 0.7.0
+  description: Primer corte y etapa 2 (entregas D, E y F). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
     variables:
@@ -231,11 +231,58 @@ components:
         endDate: { type: string, format: date }
         version: { type: integer }
         updatedAt: { type: string, format: date-time }
+    ScheduleSaved:
+      allOf:
+        - $ref: "#/components/schemas/Schedule"
+        - type: object
+          required: [appliesFrom]
+          properties:
+            appliesFrom: { type: string, format: date, description: "Desde qué día rigen las horas enviadas: hoy, startDate si es posterior, o mañana si hoy ya empezó (alguna toma de hoy de este horario ya pasó o fue respondida)." }
+    Occurrence:
+      type: object
+      required: [occId, medId, schedId, localDate, localTime, dueAt, timeZone, name, form, doseAmount, doseUnit, status, version, updatedAt]
+      description: Una toma. Copia el medicamento de ese momento; el historial no cambia aunque luego se edite o se borre.
+      properties:
+        occId: { type: string, example: "20261213-0800-<medId>-<schedId>" }
+        medId: { type: string, format: uuid }
+        schedId: { type: string, format: uuid }
+        localDate: { type: string, format: date, description: Día local del adulto mayor }
+        localTime: { type: string, example: "08:00", description: "Hora escrita en el horario. Para avisar, usar dueAt." }
+        dueAt: { type: string, format: date-time, description: "Instante exacto en UTC: con él se programan los avisos." }
+        timeZone: { type: string, description: Zona con la que se calculó dueAt }
+        name: { type: string }
+        strength: { type: string }
+        form: { type: string, enum: [TABLET, CAPSULE, SYRUP, DROPS, CREAM, INJECTION, PATCH, OTHER] }
+        doseAmount: { type: number }
+        doseUnit: { type: string, enum: [UNIT, ML, DROPS, APPLICATION] }
+        instructions: { type: string }
+        status: { type: string, enum: [PENDING, TAKEN, SKIPPED], description: "PENDING con dueAt pasado = sin respuesta; nunca se convierte sola en omitida. TAKEN = la persona dijo que la tomó." }
+        answeredAt: { type: string, format: date-time, description: Cuándo respondió la persona. Solo si hay respuesta. }
+        answeredRole: { type: string, enum: [SELF, ADMIN, NURSE], description: Quién la marcó }
+        answeredClient: { type: string, enum: [ELDER_APP, CAREGIVER_APP], description: Desde qué app }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    AnswerIn:
+      type: object
+      additionalProperties: false
+      required: [status, version]
+      properties:
+        status: { type: string, enum: [TAKEN, SKIPPED, PENDING], description: PENDING deshace la respuesta }
+        version: { type: integer, minimum: 1, description: "La que leyó la app. Solo se exige al día para cambiar una respuesta ya dada." }
+        answeredAt: { type: string, format: date-time, description: "En UTC, terminada en Z. Cuándo respondió la persona, útil si el celular estaba sin red. No puede ser futura (tolerancia de 5 min). Sin ella, la hora del servidor." }
+        deviceId: { type: string, format: uuid, description: El de PUT /devices. Solo se guarda si está registrado por quien marca; si no, se ignora. }
+    Occurrences:
+      type: object
+      required: [timeZone, today, occurrences]
+      properties:
+        timeZone: { type: string, description: Zona IANA actual del adulto mayor }
+        today: { type: string, format: date, description: Hoy en esa zona }
+        occurrences: { type: array, description: Por orden de dueAt. Las canceladas no aparecen., items: { $ref: "#/components/schemas/Occurrence" } }
     Medications:
       type: object
       required: [configVersion, timeZone, medications]
       properties:
-        configVersion: { type: integer, description: Sube con cada cambio de medicamentos u horarios de esta persona. }
+        configVersion: { type: integer, description: "Sube con cada cambio de medicamentos, horarios, consentimiento o zona de esta persona." }
         timeZone: { type: string, description: Zona IANA del adulto mayor. Rige todas las horas. }
         medications:
           type: array
@@ -702,7 +749,7 @@ paths:
       responses:
         "200":
           description: Guardado, con su versión nueva
-          content: { application/json: { schema: { $ref: "#/components/schemas/Schedule" } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleSaved" } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/NoProfile" }
@@ -723,5 +770,57 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: Escritura concurrente (CONFLICT); reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/occurrences:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      summary: Tomas entre dos fechas (el día y el historial). El adulto mayor siempre; ADMIN, FAMILY y NURSE, con consentimiento.
+      description: >
+        Fechas locales del adulto mayor, las dos inclusive. Máximo 31 días por petición y 90 días hacia atrás. Hacia adelante
+        hay tomas generadas para 7 días contando hoy. Sin consentimiento no se genera ninguna.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Occurrences" } } }
+        "400":
+          description: Falta una fecha, no es válida o el rango es demasiado grande o antiguo (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/occurrences/{occId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: occId, in: path, required: true, schema: { type: string } }
+    put:
+      summary: Marcar una toma (TAKEN, SKIPPED) o deshacer (PENDING). El adulto mayor siempre; ADMIN y NURSE, con consentimiento.
+      description: >
+        Hasta 7 días hacia atrás. La primera respuesta se acepta aunque la versión sea vieja o la toma se haya cancelado
+        mientras el celular estaba sin red. Repetir la misma respuesta responde 200 sin escribir y conserva la primera.
+        Cambiar una respuesta ya dada exige la versión actual y queda auditado.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AnswerIn" } } }
+      responses:
+        "200":
+          description: La toma, con su versión actual
+          content: { application/json: { schema: { $ref: "#/components/schemas/Occurrence" } } }
+        "400":
+          description: Cuerpo o identificador inválido, answeredAt fuera de rango o toma de hace más de 7 días (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT si otra persona ya respondió otra cosa (volver a leer y preguntar); CONFLICT si hay escrituras concurrentes (reintentar).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }

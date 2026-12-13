@@ -22,11 +22,11 @@ it('toda ruta que usa la app está en el contrato', () => {
   expect(Object.values(ROUTES).filter((r) => !declared.has(r))).toEqual([]);
 });
 
-it('la app no usa rutas sin desplegar (medicamentos y horarios)', () => {
+it('la app no usa rutas sin desplegar', () => {
+  // En el contrato 0.7.0 no queda ninguna marcada. Si el backend vuelve a marcar una, esto lo detecta.
   const pending = [...guide.matchAll(/\*\*NO DESPLEGADA\*\* `([A-Z]+ \S+)`/g)].map((m) => m[1]);
-  expect(pending).toHaveLength(5);
+  expect(pending).toHaveLength(guide.split('NO DESPLEGADA').length - 1);
   expect(Object.values(ROUTES).filter((r) => pending.includes(r))).toEqual([]);
-  expect(Object.values(ROUTES).filter((r) => r.includes('medications'))).toEqual([]);
 });
 
 it('la app conoce exactamente los códigos de error del contrato', () => {

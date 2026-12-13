@@ -63,9 +63,9 @@ pide solo el `loginId` de 10 caracteres y añade el dominio).
    Ese día `GetTokensFromRefreshToken` falla y hace falta un inicio nuevo, que el adulto mayor no sabe hacer solo: ver el
    plan de aviso al ADMIN en `docs/plan-etapa3-aviso-365.md`.
 5. **Contraseña temporal nueva** (`POST /elders/{id}/temporary-password`, la pide el ADMIN): cierra todas las sesiones
-   del adulto mayor (`AdminUserGlobalSignOut`). Su refresh deja de servir **al instante**, pero el access token ya emitido
-   **sigue sirviendo en la API hasta que vence** (hasta 60 min; a los 37 min seguía sirviendo, ver Medición). La app vuelve a la pantalla de inicio en
-   cuanto falle la renovación.
+   del adulto mayor (`AdminUserGlobalSignOut`). **Tras emitir `temporary-password`, un access token ya emitido puede servir
+   hasta 60 min; el refresh queda revocado al instante.** No medido: corte exacto a los 60 min (lo hace el autorizador JWT por
+   `exp`). Medido: a los 46,2 min seguía sirviendo. La app vuelve a la pantalla de inicio en cuanto falle la renovación.
 
 ### Errores y qué hace la app
 
@@ -99,15 +99,14 @@ salen de la referencia de la API de Cognito y no se provocaron.
 Conclusión: la gracia es de ~60 s y sirve para reintentar una renovación cuya respuesta se perdió. Pero el refresh
 que vale es siempre el **último emitido**: un reintento dentro de la gracia anula el que devolvió el intento anterior.
 
-**Access token tras `temporary-password`** (run 2, 21:19Z a 21:57Z; parada a los 37 min por falta de memoria del equipo; **no** llegó a los 60 min):
+**Access token tras `temporary-password`** (dos corridas, las dos cortadas por falta de memoria del equipo; **ninguna llegó a los 60 min**):
 
 - En el instante: `GET /me` con el access anterior → **200**. Cognito `GetUser` con ese mismo access → `NotAuthorizedException: Access Token has been revoked`. El refresh → rechazado.
-- A los 37 min (último sondeo, cada 30 s desde el minuto 0): `GET /me` → **200**, sin ningún fallo.
-- **Conclusión:** el autorizador de API Gateway valida firma y `exp`, pero no consulta la revocación. El access emitido antes de `temporary-password` sirve en la API **hasta que vence** (60 min como máximo; el corte exacto no se midió). Cognito solo corta los refresh. Si hace falta cortarlo antes, habría que comprobar una versión de sesión en DynamoDB en cada petición: decisión de diseño pendiente, no implementada.
+- 2026-12-11 (21:19Z a 21:57Z): a los 37 min, último sondeo, `GET /me` → **200**, sin ningún fallo.
+- 2026-12-13 (16:55Z a 17:41Z): mismo resultado en el instante, y a los **46,2 min**, último sondeo, `GET /me` → **200**. 91 sondeos, uno cada 30 s, sin ningún fallo.
+- **Conclusión:** el autorizador de API Gateway valida firma y `exp`, pero no consulta la revocación. El access emitido antes de `temporary-password` sirve en la API **hasta que vence** (60 min como máximo, por su `exp`; **el corte a los 60 min sigue sin medirse**). Cognito solo corta los refresh. Si hace falta cortarlo antes, habría que comprobar una versión de sesión en DynamoDB en cada petición: decisión de diseño pendiente, no implementada.
 
 ## Rutas
-
-**⚠ Las 5 rutas de `medications` (marcadas "NO DESPLEGADA") todavía no están en dev. No llamarlas.**
 
 | Método y ruta | Auth | Respuestas |
 |---|---|---|
@@ -128,11 +127,13 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 | `GET /elders/{elderId}/links` | ADMIN | `200 {links: [{caregiverId, displayName, linkRole, isPrimary, status, escalationOrder}]}` · `404` |
 | `DELETE /elders/{elderId}/links/{caregiverId}` | ADMIN (a otro) o FAMILY/NURSE (a sí mismo) | `204` · `404` · `409` el ADMIN no puede quitarse |
 | `PUT /elders/{elderId}/primary` | ADMIN | `204` (él queda FAMILY, el destino ADMIN) · `400` · `404` destino no es FAMILY/NURSE activo |
-| **NO DESPLEGADA** `GET /elders/{elderId}/medications` | ADMIN; adulto mayor, FAMILY y NURSE con consentimiento | `200 {configVersion, timeZone, medications: [{…, schedules: […]}]}` · `403 CONSENT_PENDING` · `404` |
-| **NO DESPLEGADA** `PUT /elders/{elderId}/medications/{medId}` | ADMIN | `200` medicamento · `400` · `404` · `409 VERSION_CONFLICT` / `CARE_LIMIT_REACHED` / `CONFLICT` |
-| **NO DESPLEGADA** `DELETE /elders/{elderId}/medications/{medId}` | ADMIN | `204` (idempotente, borra también sus horarios) · `400` · `404` · `409 CONFLICT` |
-| **NO DESPLEGADA** `PUT /elders/{elderId}/medications/{medId}/schedules/{schedId}` | ADMIN | `200` horario · los mismos errores que el medicamento |
-| **NO DESPLEGADA** `DELETE /elders/{elderId}/medications/{medId}/schedules/{schedId}` | ADMIN | `204` (idempotente) · `400` · `404` · `409 CONFLICT` |
+| `GET /elders/{elderId}/medications` | ADMIN; adulto mayor, FAMILY y NURSE con consentimiento | `200 {configVersion, timeZone, medications: [{…, schedules: […]}]}` · `403 CONSENT_PENDING` · `404` |
+| `PUT /elders/{elderId}/medications/{medId}` | ADMIN | `200` medicamento · `400` · `404` · `409 VERSION_CONFLICT` / `CARE_LIMIT_REACHED` / `CONFLICT` |
+| `DELETE /elders/{elderId}/medications/{medId}` | ADMIN | `204` (idempotente, borra también sus horarios) · `400` · `404` · `409 CONFLICT` |
+| `PUT /elders/{elderId}/medications/{medId}/schedules/{schedId}` | ADMIN | `200` horario con `appliesFrom` · los mismos errores que el medicamento |
+| `DELETE /elders/{elderId}/medications/{medId}/schedules/{schedId}` | ADMIN | `204` (idempotente) · `400` · `404` · `409 CONFLICT` |
+| `GET /elders/{elderId}/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD` | adulto mayor; ADMIN, FAMILY y NURSE con consentimiento | `200 {timeZone, today, occurrences: […]}` · `400` · `403 CONSENT_PENDING` · `404` |
+| `PUT /elders/{elderId}/occurrences/{occId}` | adulto mayor; ADMIN y NURSE con consentimiento | `200` la toma · `400` · `403 CONSENT_PENDING` · `404` · `409 VERSION_CONFLICT` / `CONFLICT` |
 
 - `deviceId`: un UUID que la app genera una vez por instalación.
 - Cuerpo de `PUT /devices`: `{"expoPushToken": "...", "platform": "ios"|"android", "appVersion"?: "..."}`.
@@ -148,8 +149,7 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 
 ## Medicamentos y horarios (entrega D, contrato 0.5.0)
 
-> **⚠ TODAVÍA NO ESTÁ EN DEV.** Estas 5 rutas están escritas pero sin desplegar: **no las llames todavía**. Hoy API Gateway
-> responde `404 {"message":"Not Found"}`, sin `code`. Este aviso se quita al desplegar la entrega D.
+**Desplegada en dev el 2026-12-13.** Las 5 rutas ya se pueden llamar.
 
 **Crear y editar son el mismo `PUT`.** La app genera el UUID del medicamento y el de cada horario. Si la red falla, repite la
 misma petición: no se crea otro.
@@ -176,12 +176,51 @@ PUT /elders/{elderId}/medications/0b6f…/schedules/91ac…
   (0 = domingo). La API admite varios horarios por medicamento.
 - **Nombres:** la API usa mayúsculas (`TABLET`, `ACTIVE`).
 - **Borrador:** antes del consentimiento solo lo ve el ADMIN. Los demás reciben `403 CONSENT_PENDING`, también el adulto mayor.
-- **Todavía no hay tomas.** `GET …/occurrences` llega en la entrega E y marcar una toma, en la F. Hasta entonces, la app calcula
-  los avisos locales con los horarios.
-- **Avisos en el celular del adulto mayor:** al abrir la app, leer `GET …/medications` y reprogramar los avisos locales (máximo
-  64 pendientes en iOS). **Límite conocido:** si no abre la app después de un cambio, no se entera hasta la etapa 3.
-- **Desde la entrega E:** el servidor genera las tomas de 7 días. La app programa las **64 más cercanas** y reprograma cada vez
-  que se abre.
+
+## Tomas (entrega E, contrato 0.6.0)
+
+**Desplegada en dev el 2026-12-13** (versión 4c0ad06).
+
+```json
+GET /elders/{elderId}/occurrences?from=2026-12-13&to=2026-12-19
+{ "timeZone": "America/Bogota", "today": "2026-12-13", "occurrences": [
+  { "occId": "20261213-0800-0b6f…-91ac…", "medId": "0b6f…", "schedId": "91ac…",
+    "localDate": "2026-12-13", "localTime": "08:00", "dueAt": "2026-12-13T13:00:00.000Z", "timeZone": "America/Bogota",
+    "name": "[PRUEBA] Pastilla", "strength": "50 mg", "form": "TABLET", "doseAmount": 1, "doseUnit": "UNIT",
+    "instructions": "Con agua", "status": "PENDING", "version": 1, "updatedAt": "2026-12-13T12:00:00.000Z" } ] }
+```
+
+- **El servidor genera 7 días, contando hoy.** Aparecen al momento de guardar un horario, siempre que haya consentimiento. El
+  historial es la misma ruta con otras fechas: hasta 31 días por petición y 90 hacia atrás.
+- **Avisos en el celular del adulto mayor:** en cada apertura, pedir las tomas de hoy a hoy + 6, cancelar los avisos locales y
+  programar las **64 más cercanas** (límite de iOS) con `dueAt`, nunca con `localTime`. **Límite conocido:** si no abre la app
+  después de un cambio, no se entera hasta la etapa 3.
+- **"Sin confirmar"** lo calcula la app: `PENDING` con `dueAt` pasado. Nunca mostrarlo como omitida.
+- **`appliesFrom`** en la respuesta del `PUT` de un horario: desde qué día rigen las horas nuevas. Si es mañana, decírselo al
+  cuidador: hoy ya empezó y sigue con las horas de antes, para no avisar dos veces de la misma dosis.
+- **Pausar, borrar o quitar un día** quita las tomas pendientes futuras. Las pasadas siguen en el historial.
+- **Consentimiento:** al aceptar aparecen las tomas; al retirarlo, desaparecen las futuras y los demás reciben
+  `403 CONSENT_PENDING`, también el ADMIN. La app del adulto mayor debe cancelar entonces sus avisos locales.
+- **Cambiar la `timeZone`** del adulto mayor mueve las tomas desde mañana; las de hoy conservan su instante.
+
+## Marcar una toma (entrega F, contrato 0.7.0)
+
+**Desplegada en dev el 2026-12-13** (versión 4c0ad06).
+
+```json
+PUT /elders/{elderId}/occurrences/20261213-0800-0b6f…-91ac…
+{ "status": "TAKEN", "version": 1, "answeredAt": "2026-12-13T13:04:00.000Z", "deviceId": "5c1e…" }
+```
+
+- **`status`:** `TAKEN`, `SKIPPED` o `PENDING` (deshacer). Responde la toma con `answeredAt`, `answeredRole` (`SELF`, `ADMIN`,
+  `NURSE`), `answeredClient` (`ELDER_APP`, `CAREGIVER_APP`) y su `version` nueva.
+- **Sin red:** guardar en el celular la respuesta con su hora y enviarla al volver, con `answeredAt`. Entra aunque el cuidador
+  haya editado o cancelado la toma mientras tanto: la primera respuesta nunca se pierde. Hasta 7 días hacia atrás.
+- **Repetir la misma petición** responde `200` sin cambiar nada: se puede reintentar siempre.
+- **`409 VERSION_CONFLICT`:** otra persona ya respondió otra cosa. Volver a leer la toma, mostrarla y preguntar. No reintentar.
+- **`deviceId`** es el de `PUT /devices`. Si no está registrado por quien marca, se ignora y la respuesta se guarda igual.
+- **FAMILY no puede marcar** (`404`): no mostrarle los botones.
+- **Posponer** se queda en el celular: la API no lo guarda.
 
 ## Cambios de la entrega A (desplegada el 2026-12-10)
 
