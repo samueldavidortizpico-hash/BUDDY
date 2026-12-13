@@ -8,7 +8,8 @@
  * - `CONFLICT`, `NETWORK`, `TIMEOUT`: se puede repetir igual; con los mismos ids no se crea nada dos veces.
  * - `NOT_FOUND` al editar: otra persona lo borró. Quitarlo de la pantalla; ese id no se reutiliza.
  * - `CONSENT_PENDING`: el adulto mayor no ha aceptado, o retiró el permiso.
- * - `OCCURRENCE_FUTURE_DAY`: la toma es de mañana en adelante. Avisar; no repetir. Ver `errors.ts`.
+ * - `OCCURRENCE_FUTURE_DAY`: la toma es de mañana en adelante, según el día del adulto mayor. Nada cambió: mostrar
+ *   `FUTURE_DAY_MESSAGE` y no repetir. No debería llegar: los botones van solo si `localDate <= today`.
  */
 import type { ApiClient } from './client';
 import { list, nothing, num, object, oneOf, optional, str } from './parse';
@@ -107,6 +108,9 @@ export interface AnswerInput {
   /** Cuándo respondió la persona (UTC, terminada en Z), si el celular estaba sin red. Sin ella, la hora del servidor. */
   answeredAt?: string;
 }
+
+/** Para `OCCURRENCE_FUTURE_DAY`. Sirve igual para el adulto mayor y para quien lo cuida. */
+export const FUTURE_DAY_MESSAGE = 'Esta toma es de mañana o después. Todavía no se puede marcar: podrás hacerlo ese día.';
 
 const form = oneOf('TABLET', 'CAPSULE', 'SYRUP', 'DROPS', 'CREAM', 'INJECTION', 'PATCH', 'OTHER');
 const doseUnit = oneOf('UNIT', 'ML', 'DROPS', 'APPLICATION');

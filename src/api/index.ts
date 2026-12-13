@@ -50,6 +50,7 @@ export type { Consent, ConsentType } from './consents';
 export type { DeviceRegistration, RegisterDeviceOptions } from './devices';
 export type { Elder, ElderCreated, ElderPatch, Gender } from './elders';
 export type { Link, LinkRole, Locale, Me, MeInput, MeResult, Profile } from './me';
+export { FUTURE_DAY_MESSAGE } from './medications';
 export type {
   AnswerInput,
   DoseUnit,

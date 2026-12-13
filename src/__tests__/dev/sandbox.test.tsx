@@ -78,6 +78,7 @@ function server() {
     if (path.endsWith('/medications')) return json(200, { configVersion: 1, timeZone: 'America/Bogota', medications: med ? [{ ...med, schedules: sched ? [sched] : [] }] : [] });
     if (path.includes('/occurrences?')) return consent ? json(200, { timeZone: 'America/Bogota', today: TODAY, occurrences: [occurrence(TODAY), occurrence(TOMORROW)] }) : error(403, 'CONSENT_PENDING');
     if (path.includes('/occurrences/')) {
+      if (path.includes(TOMORROW)) return error(400, 'OCCURRENCE_FUTURE_DAY');
       if (conflict) {
         status = 'SKIPPED';
         return error(409, 'VERSION_CONFLICT');
@@ -179,6 +180,11 @@ it('recorrido completo, sin contraseñas ni tokens en la consola, en el registro
   expect(screen.getAllByRole('button', { name: 'Tomada' })).toHaveLength(1); // solo la de hoy; la de mañana no se marca
   await press('Tomada');
   await see('Dijo que la tomó (SELF)');
+
+  // Si aun así se intenta la de mañana, el servidor la rechaza, la pantalla lo explica y nada cambia.
+  await press(`Probar rechazo ${TOMORROW} 23:55`);
+  await see(/^marcar toma: ERROR Esta toma es de mañana o después/);
+  expect(screen.getAllByText(/^Dijo que/)).toHaveLength(1); // solo la de hoy sigue marcada
 
   // Otra persona respondió antes: se vuelve a leer y se muestra lo actual, sin reenviar.
   setConflict();

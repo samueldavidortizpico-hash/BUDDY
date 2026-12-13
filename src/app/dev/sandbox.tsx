@@ -16,6 +16,7 @@ import {
   answerOccurrence,
   createElder,
   createTemporaryPassword,
+  FUTURE_DAY_MESSAGE,
   getMe,
   grantConsent,
   isApiError,
@@ -48,6 +49,7 @@ const secret = { secure: true, autoCapitalize: 'none', autoCorrect: false, autoC
 /** Solo códigos: el texto de un error que no es nuestro podría traer cualquier cosa. */
 function errorCode(e: unknown): string {
   if (isAuthFlowError(e)) return e.cause ? `${e.code} (${e.cause})` : e.code;
+  if (isApiError(e, 'OCCURRENCE_FUTURE_DAY')) return `${FUTURE_DAY_MESSAGE} (${e.code})`;
   if (isApiError(e)) return [e.code, e.status, e.requestId].filter(Boolean).join(' · ');
   return 'error inesperado';
 }
@@ -335,14 +337,16 @@ function Care({ elderId, canEdit, run, busy }: { elderId: string; canEdit: boole
           <View key={o.occId} style={s.item}>
             <AppText variant="bodyStrong">{`${o.localDate} ${o.localTime} · ${o.name}`}</AppText>
             <AppText variant="secondary">{statusText(o)}</AppText>
-            {/* De mañana en adelante no se marca: el servidor lo rechazará (OCCURRENCE_FUTURE_DAY, contrato 0.8.0). */}
             {o.localDate <= occs.data!.today ? (
               <View style={s.row}>
                 {ANSWERS.filter(([status]) => status !== o.status).map(([status, label]) => (
                   <Button key={status} label={label} size="sm" variant="secondary" disabled={busy} onPress={() => answer(o, status)} />
                 ))}
               </View>
-            ) : null}
+            ) : (
+              // Una pantalla de verdad no pone botones aquí. Este sirve para ver el rechazo del servidor y su mensaje.
+              <Button label={`Probar rechazo ${o.localDate} ${o.localTime}`} size="sm" variant="outline" disabled={busy} onPress={() => answer(o, 'TAKEN')} />
+            )}
           </View>
         ))}
       </Card>
