@@ -12,6 +12,9 @@
  *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
  *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
  *   pérdida, y con `android.allowBackup: false` la copia de Google ya no separa los datos de su clave.
+ *   Solo en desarrollo, EXPO_PUBLIC_PLAIN_DEV_DB=1 abre OTRA base sin cifrar (`buddy.db.dev`) para datos [PRUEBA]. En un
+ *   build de producción no tiene efecto: `__DEV__` es falso y ese código ni siquiera entra en el paquete
+ *   (`npm run check:encryption`).
  * - `paidPlans`: planes de pago y pantalla de compra. APAGADA en la V1 (decisión 2026-12-11): todo incluido y gratis,
  *   sin planes a la vista. El código de planes y RevenueCat se conserva para encenderla después.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
@@ -23,6 +26,12 @@ export const FEATURES = {
   foodAnalysis: false,
   watch: false,
   paidPlans: false,
-  encryptedStorage: process.env.NODE_ENV !== 'test',
+  encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
 };
+
+/** Regla del cifrado: fuera de desarrollo, siempre. En desarrollo, también por defecto. */
+export function encryptsStorage(env: { dev: boolean; test: boolean; plainDevDb: string | undefined }): boolean {
+  if (!env.dev) return true;
+  return !env.test && env.plainDevDb !== '1';
+}

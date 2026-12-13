@@ -8,7 +8,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   runOnJS,
@@ -25,8 +25,9 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import { Button } from '@/components/button';
+import { diagnoseOpen, type OpenFailure } from '@/infrastructure/local/encrypted-storage';
 
-import { bootView, type StageKey } from './stages';
+import { bootView, FAIL_TEXT, START_OVER, type StageKey } from './stages';
 
 const ICON = require('../../../assets/branding/buddy-splash.png');
 /** Medido en la referencia: verde azulado arriba a la derecha que se hunde en petróleo casi negro. */
@@ -42,12 +43,30 @@ const SPARKS = [
 /** Halo: anillos que salen del ícono como un pulso tranquilo ("BUDDY está pendiente"). */
 const HALO_MS = 2600;
 
-export function BootScreen({ done, onDone, onRetry }: { done: Record<StageKey, boolean>; onDone: () => void; onRetry: () => void }) {
+export interface BootScreenProps {
+  done: Record<StageKey, boolean>;
+  /** Causa por la que no abrió la base; null mientras abre. */
+  failure?: OpenFailure | null;
+  onDone: () => void;
+  onRetry: () => void;
+  /** Clave perdida: aparta lo guardado (sin borrarlo) y abre vacío. Si rechaza, no cambió nada. */
+  onStartOver: () => Promise<void>;
+}
+
+export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver }: BootScreenProps) {
   const reduce = useReducedMotion();
   const [start, setStart] = useState(() => Date.now());
   const [elapsed, setElapsed] = useState(0);
-  const view = bootView(done, elapsed);
+  const view = bootView(done, elapsed, failure);
   const ready = view.kind === 'ready';
+  const reason = view.kind === 'failed' ? view.reason : null;
+  const [asking, setAsking] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState(false);
+
+  useEffect(() => {
+    if (reason === 'slow') diagnoseOpen('slow');
+  }, [reason]);
 
   // Reloj del arranque (4 veces por segundo, solo mientras carga) para avisar si tarda.
   useEffect(() => {
@@ -90,10 +109,26 @@ export function BootScreen({ done, onDone, onRetry }: { done: Record<StageKey, b
   const bar = useAnimatedStyle(() => ({ transform: [{ translateX: -trackW.get() * (1 - Math.max(0.04, progress.get())) }] }));
   const root = useAnimatedStyle(() => ({ opacity: fade.get() }));
 
-  const retry = () => {
+  const resetClock = () => {
     setStart(Date.now());
     setElapsed(0);
+  };
+  const retry = () => {
+    resetClock();
     onRetry();
+  };
+  const startOver = async () => {
+    setRestarting(true);
+    setRestartError(false);
+    resetClock();
+    try {
+      await onStartOver();
+      setAsking(false);
+    } catch {
+      setRestartError(true);
+    } finally {
+      setRestarting(false);
+    }
   };
 
   return (
@@ -103,52 +138,69 @@ export function BootScreen({ done, onDone, onRetry }: { done: Record<StageKey, b
         <Sparkle key={i} spec={p} still={reduce} index={i} />
       ))}
 
-      <View style={styles.center}>
-        <View style={styles.iconStage}>
-          {reduce ? null : [0, 1, 2].map((k) => <HaloRing key={k} index={k} />)}
-          <Animated.View style={[styles.iconWrap, iconStyle]}>
-            <Image source={ICON} style={styles.icon} contentFit="contain" accessible={false} />
-          </Animated.View>
-        </View>
-        <Animated.View style={[styles.words, wordStyle]}>
-          <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={1.4}>
-            BUDDY
-          </Text>
-          <Text style={styles.tagline} maxFontSizeMultiplier={1.6}>
-            Siempre contigo
-          </Text>
-        </Animated.View>
-      </View>
-
-      <View style={styles.bottom}>
-        {view.kind === 'failed' ? (
-          <View style={styles.failed} accessibilityRole="alert">
-            <Text style={styles.message}>No pudimos abrir BUDDY. Tus datos siguen guardados en el teléfono.</Text>
-            <Button label="Reintentar" icon="arrow" variant="white" onPress={retry} />
-          </View>
-        ) : (
-          <>
-            <View
-              style={styles.track}
-              onLayout={(e) => trackW.set(e.nativeEvent.layout.width)}
-              accessible
-              accessibilityRole="progressbar"
-              accessibilityLabel="Abriendo BUDDY"
-              accessibilityValue={{ min: 0, max: 100, now: Math.round(target * 100) }}
-            >
-              <Animated.View style={[styles.fill, bar]}>
-                <LinearGradient colors={['#1E9FA6', '#2BC4B4', '#5ED9B5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-                {/* Punta brillante: el extremo del avance se ilumina. */}
-                <LinearGradient colors={['rgba(201,255,240,0)', '#D9FFF4']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.tip} />
+      {reason === 'key_lost' && asking ? (
+        // Ocupa toda la portada y se desplaza: con la letra al máximo, el texto y los dos botones siguen a la vista.
+        <ScrollView contentContainerStyle={styles.ask}>
+          <Text style={styles.askTitle} accessibilityRole="header">{START_OVER.title}</Text>
+          {START_OVER.body.map((line) => <Text key={line} style={styles.askBody}>{line}</Text>)}
+          {restartError ? <Text style={styles.message} accessibilityRole="alert">{START_OVER.error}</Text> : null}
+          <Button label={START_OVER.confirm} variant="white" loading={restarting} onPress={startOver} />
+          <Button label={START_OVER.back} variant="ghost" disabled={restarting} onPress={() => { setAsking(false); setRestartError(false); }} />
+        </ScrollView>
+      ) : (
+        <>
+          <View style={styles.center}>
+            <View style={styles.iconStage}>
+              {reduce ? null : [0, 1, 2].map((k) => <HaloRing key={k} index={k} />)}
+              <Animated.View style={[styles.iconWrap, iconStyle]}>
+                <Image source={ICON} style={styles.icon} contentFit="contain" accessible={false} />
               </Animated.View>
             </View>
-            <Text style={styles.stage} accessibilityLiveRegion="polite">
-              {view.kind === 'loading' ? view.message : 'Listo'}
-            </Text>
-            {view.kind === 'loading' && view.slow ? <Text style={styles.message}>Está tardando un poco más de lo normal…</Text> : null}
-          </>
-        )}
-      </View>
+            <Animated.View style={[styles.words, wordStyle]}>
+              <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={1.4}>
+                BUDDY
+              </Text>
+              <Text style={styles.tagline} maxFontSizeMultiplier={1.6}>
+                Siempre contigo
+              </Text>
+            </Animated.View>
+          </View>
+
+          <View style={styles.bottom}>
+            {view.kind === 'failed' ? (
+              <View style={styles.failed} accessibilityRole="alert">
+                <Text style={styles.message}>{FAIL_TEXT[view.reason]}</Text>
+                {view.reason === 'key_lost' ? (
+                  <Button label={START_OVER.action} icon="arrow" variant="white" onPress={() => setAsking(true)} />
+                ) : (
+                  <Button label="Reintentar" icon="arrow" variant="white" onPress={retry} />
+                )}
+              </View>
+            ) : (
+              <>
+                <View
+                  style={styles.track}
+                  onLayout={(e) => trackW.set(e.nativeEvent.layout.width)}
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Abriendo BUDDY"
+                  accessibilityValue={{ min: 0, max: 100, now: Math.round(target * 100) }}
+                >
+                  <Animated.View style={[styles.fill, bar]}>
+                    <LinearGradient colors={['#1E9FA6', '#2BC4B4', '#5ED9B5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+                    {/* Punta brillante: el extremo del avance se ilumina. */}
+                    <LinearGradient colors={['rgba(201,255,240,0)', '#D9FFF4']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.tip} />
+                  </Animated.View>
+                </View>
+                <Text style={styles.stage} accessibilityLiveRegion="polite">
+                  {view.kind === 'loading' ? view.message : 'Listo'}
+                </Text>
+                {view.kind === 'loading' && view.slow ? <Text style={styles.message}>Está tardando un poco más de lo normal…</Text> : null}
+              </>
+            )}
+          </View>
+        </>
+      )}
     </Animated.View>
   );
 }
@@ -202,4 +254,7 @@ const styles = StyleSheet.create({
   stage: { color: 'rgba(255,255,255,0.62)', fontSize: 14, fontWeight: '500', textAlign: 'center' },
   message: { color: 'rgba(255,255,255,0.9)', fontSize: 16, fontWeight: '600', textAlign: 'center' },
   failed: { gap: 16, alignItems: 'center' },
+  ask: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 72, gap: 16 },
+  askTitle: { color: '#FFFFFF', fontSize: 28, lineHeight: 34, fontWeight: '800' },
+  askBody: { color: 'rgba(255,255,255,0.92)', fontSize: 18, lineHeight: 26, fontWeight: '500' },
 });

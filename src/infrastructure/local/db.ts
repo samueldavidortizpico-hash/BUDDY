@@ -15,8 +15,8 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { FEATURES } from '@/config/features';
 
 import { secureStorage } from '../secure-storage';
-import { createAesCipher, createEncryptedStorage } from './encrypted-storage';
-import { deletePhoto } from './media';
+import { createAesCipher, createEncryptedStorage, diagnoseOpen, StorageOpenError, type OpenFailure } from './encrypted-storage';
+import { deletePhoto, deletePhotosExcept } from './media';
 
 import type {
   AccountSettings,
@@ -146,13 +146,34 @@ export function migrate(persisted: unknown, from: number): DbState {
   return { ...empty(), ...(s as Partial<DbState>) };
 }
 
+// Cifrada SIEMPRE en producción (docs/ALMACENAMIENTO_SEGURO.md). `__DEV__` va escrito aquí, además de en la bandera, para
+// que el empaquetador elimine la rama sin cifrar de un build de producción (scripts/check-prod-encryption.mjs lo comprueba).
+const encrypted = __DEV__ && !FEATURES.encryptedStorage ? null : createEncryptedStorage(AsyncStorage, createAesCipher(secureStorage));
+// La base de desarrollo sin cifrar lleva OTRO nombre: con el mismo, la app se vería vacía y, al volver a cifrar, lo nuevo
+// se borraría como sobrante de una migración.
+const DB_NAME = __DEV__ && !encrypted ? 'buddy.db.dev' : 'buddy.db';
+
+/** Por qué no abrió la base (null: abrió o todavía está abriendo). Lo muestra la portada de arranque. */
+export const useOpenFailure = create<{ kind: OpenFailure | null }>(() => ({ kind: null }));
+
+function openFailure(error: unknown): OpenFailure {
+  if (error instanceof StorageOpenError) return error.kind;
+  return error instanceof SyntaxError ? 'tampered' : 'unavailable'; // SyntaxError: se leyó, pero no es la base
+}
+
 export const useDb = create<DbState>()(
   persist(empty, {
-    name: 'buddy.db',
+    name: DB_NAME,
     version: SCHEMA_VERSION,
-    // V4 Fase 3: cifrada detrás de la bandera (docs/ALMACENAMIENTO_SEGURO.md); si no, el AsyncStorage de siempre.
-    storage: createJSONStorage(() => (FEATURES.encryptedStorage ? createEncryptedStorage(AsyncStorage, createAesCipher(secureStorage)) : AsyncStorage)),
+    storage: createJSONStorage(() => encrypted ?? AsyncStorage),
     migrate,
+    // Sin esto, zustand se traga el error y la portada espera para siempre (2026-12-12).
+    onRehydrateStorage: () => (_state, error) => {
+      const kind = error ? openFailure(error) : null;
+      useOpenFailure.setState({ kind });
+      if (kind) diagnoseOpen(kind);
+      else if (encrypted?.health() === 'fallback') diagnoseOpen('fallback');
+    },
   }),
 );
 
@@ -362,6 +383,28 @@ export const db = {
 
   draftHandoff(): Handoff | null {
     return useDb.getState().handoff;
+  },
+
+  /** Reintentar la apertura. Solo lee: no cambia lo guardado. */
+  async retryOpen(): Promise<void> {
+    if (useDb.persist.hasHydrated()) return;
+    useOpenFailure.setState({ kind: null });
+    await useDb.persist.rehydrate();
+  },
+
+  /** Clave perdida: aparta el archivo cifrado sin borrarlo y abre una base vacía. `false`: la clave reapareció. */
+  async startOver(): Promise<boolean> {
+    const moved = encrypted ? await encrypted.setAside(DB_NAME) : false;
+    await useDb.persist.rehydrate();
+    return moved;
+  },
+
+  /**
+   * Eliminar la cuenta borra también lo apartado. No se puede abrir para saber de quién era, así que se borra entero,
+   * con las fotos que ya nadie usa (las de otra cuenta de este teléfono siguen referenciadas y se conservan).
+   */
+  async deleteSetAside(): Promise<void> {
+    if (encrypted && (await encrypted.deleteAside(DB_NAME))) deletePhotosExcept(JSON.stringify(useDb.getState()));
   },
 
   isReady: () => useDb.persist.hasHydrated(),

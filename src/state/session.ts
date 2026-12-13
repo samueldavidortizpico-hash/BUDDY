@@ -73,6 +73,16 @@ export async function startSession() {
   }
 }
 
+/**
+ * "Empezar de nuevo" cuando se perdió la clave de la base. Primero se cierra la sesión: sin la base tampoco está el PIN de
+ * la entrega, y quien tenga el teléfono no debe quedar dentro como administrador. Los avisos ya programados salían de la
+ * base apartada: se apagan (la portada lo dice antes de confirmar).
+ */
+export async function startOver() {
+  await getAuthService().signOut();
+  if (await db.startOver()) void clearScheduled().catch(() => undefined);
+}
+
 export const sessionActions = {
   signUp: async (input: { name: string; email: string; password: string }) => {
     const user = await getAuthService().signUp(input);
@@ -153,6 +163,7 @@ export const sessionActions = {
     await getAuthService().deleteAccount(password, { elderIds });
     purgeAccountData(user.id);
     await clearScheduled().catch(() => undefined);
+    await db.deleteSetAside();
   },
 };
 
