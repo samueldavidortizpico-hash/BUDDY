@@ -86,3 +86,8 @@ jest.mock('react-native-maps', () => {
   const MapView = (p: object) => require('react').createElement(View, { ...p, testID: 'map' });
   return { __esModule: true, default: MapView, Marker: () => null, Circle: () => null };
 });
+
+// waitFor y findBy* esperan 1 s por defecto. Comprobar una contraseña calcula scrypt de verdad (16 MiB, en JS) y con la CPU
+// ocupada por otra tarea tarda más: la prueba fallaba sin que hubiera un error (2026-12-12, pin-render). El límite real es
+// testTimeout (60 s). Se usa `pure` para no registrar aquí la limpieza automática, que es de cada archivo de prueba.
+require('@testing-library/react-native/pure').configure({ asyncUtilTimeout: 30_000 });
