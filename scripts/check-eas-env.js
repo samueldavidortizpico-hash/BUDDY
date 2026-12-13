@@ -1,5 +1,5 @@
 /**
- * Un build de producción de EAS no puede llevar los interruptores que dejan la base sin cifrar (2026-12-12).
+ * Un build de producción de EAS no puede llevar los interruptores de desarrollo: base sin cifrar y pantalla de pruebas (2026-12-13).
  *
  * - En EAS corre solo, antes de instalar (`eas-build-pre-install`), y hace fallar el build. Revisa lo que de verdad llega:
  *   las variables guardadas en el servidor de Expo, las del perfil y los archivos .env que se hayan subido.
@@ -27,7 +27,9 @@ const isTestBuild = (name, profile) => ['development', 'preview'].includes(name)
 /** Problemas de un perfil con las variables que recibiría. Lista vacía: puede compilarse. */
 function problems(name, profile, env) {
   const out = [];
-  if (env.EXPO_PUBLIC_PLAIN_DEV_DB !== undefined && name !== 'development') out.push('EXPO_PUBLIC_PLAIN_DEV_DB está definida: es solo para desarrollo');
+  for (const v of ['EXPO_PUBLIC_PLAIN_DEV_DB', 'EXPO_PUBLIC_DEV_SANDBOX']) {
+    if (env[v] !== undefined && name !== 'development') out.push(`${v} está definida: es solo para desarrollo`);
+  }
   if (isTestBuild(name, profile)) return out;
   if (env.EXPO_PUBLIC_BUILD_PROFILE !== 'production') out.push(`EXPO_PUBLIC_BUILD_PROFILE debe ser "production" y es "${env.EXPO_PUBLIC_BUILD_PROFILE ?? ''}"`);
   if ((profile.environment ?? 'production') !== 'production') out.push(`usa las variables de "${profile.environment}", no las de producción`);

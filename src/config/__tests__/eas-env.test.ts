@@ -1,4 +1,4 @@
-/** Un build de producción de EAS no puede llevar los interruptores de "sin cifrar" (scripts/check-eas-env.js). */
+/** Un build de producción de EAS no puede llevar los interruptores de desarrollo (scripts/check-eas-env.js). */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,14 @@ it('falla si el interruptor llega a producción por eas.json, heredado, por plat
     writeFileSync(join(dir, file), 'A=1\nexport EXPO_PUBLIC_PLAIN_DEV_DB="1"\n');
     expect(onEas('production')).toHaveLength(1);
     rmSync(join(dir, file));
+  }
+});
+
+it('la pantalla de pruebas tampoco puede llegar a preview ni a producción', () => {
+  eas({ preview: { distribution: 'internal' }, production: { env: PROD } });
+  for (const profile of ['preview', 'production']) {
+    expect(onEas(profile)).toEqual([]);
+    expect(onEas(profile, { EXPO_PUBLIC_DEV_SANDBOX: '1' })).toEqual(['EXPO_PUBLIC_DEV_SANDBOX está definida: es solo para desarrollo']);
   }
 });
 
