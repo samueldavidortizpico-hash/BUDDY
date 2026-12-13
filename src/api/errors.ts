@@ -10,7 +10,17 @@ export const SERVER_ERROR_CODES = [
   'VERSION_CONFLICT', 'CARE_LIMIT_REACHED', 'INTERNAL',
 ] as const;
 
-export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
+/**
+ * Anunciados para el contrato 0.8.0, todavía sin publicar (2026-12-13). Ya se reconocen, para que la app no falle el día que el
+ * servidor los mande. Al copiar ese contrato, `contract.test.ts` falla hasta pasarlos a la lista de arriba.
+ *
+ * `OCCURRENCE_FUTURE_DAY` (400): se intentó marcar una toma de mañana en adelante, según el día del adulto mayor. Las de hoy sí
+ * se pueden, aunque falte su hora. Nada cambió: avisar, sacar la respuesta de la cola sin red y no reintentar.
+ */
+export const ANNOUNCED_ERROR_CODES = ['OCCURRENCE_FUTURE_DAY'] as const;
+
+const KNOWN_CODES = [...SERVER_ERROR_CODES, ...ANNOUNCED_ERROR_CODES];
+export type ServerErrorCode = (typeof KNOWN_CODES)[number];
 
 export type ApiErrorCode =
   | ServerErrorCode
@@ -48,7 +58,7 @@ const BY_STATUS: Record<number, ServerErrorCode> = { 400: 'INVALID_BODY', 401: '
 
 export function errorFromResponse(status: number, body: unknown, retryAfter: string | null): ApiError {
   const { code, requestId } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
-  const known = SERVER_ERROR_CODES.find((c) => c === code);
+  const known = KNOWN_CODES.find((c) => c === code);
   const seconds = Number(retryAfter);
   return new ApiError(
     known ?? BY_STATUS[status] ?? (status >= 500 ? 'INTERNAL' : 'UNKNOWN'),

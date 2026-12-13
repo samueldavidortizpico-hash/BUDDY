@@ -7,7 +7,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSession } from '@/auth';
 
 import { ApiError } from './errors';
-import { getConsent, getElder, getElderLinks, getInvites, getMe, type Consent, type Elder, type ElderLink, type Invite, type MeResult } from './index';
+import {
+  getConsent,
+  getElder,
+  getElderLinks,
+  getInvites,
+  getMe,
+  getMedications,
+  getOccurrences,
+  type Consent,
+  type Elder,
+  type ElderLink,
+  type Invite,
+  type Medications,
+  type MeResult,
+  type Occurrences,
+} from './index';
 
 export interface ReadResult<T> {
   /** Lo último que se leyó. Sigue aquí si una recarga falla: mirar también `error` para decir que puede no estar al día. */
@@ -50,6 +65,10 @@ function useRead<T>(read: (id: string) => Promise<T>, id: string): ReadResult<T>
 
 const readMe = () => getMe();
 const readCareData = () => getConsent('CARE_DATA');
+const readOccurrences = (id: string) => {
+  const [elderId, from, to] = JSON.parse(id) as [string, string, string];
+  return getOccurrences(elderId, from, to);
+};
 
 export const useMe = (): ReadResult<MeResult> => useRead(readMe, '');
 export const useElder = (elderId: string): ReadResult<Elder> => useRead(getElder, elderId);
@@ -59,3 +78,10 @@ export const useCareDataConsent = (): ReadResult<Consent> => useRead(readCareDat
 export const useInvites = (elderId: string): ReadResult<Invite[]> => useRead(getInvites, elderId);
 /** Solo el cuidador principal. */
 export const useElderLinks = (elderId: string): ReadResult<ElderLink[]> => useRead(getElderLinks, elderId);
+/** Con sus horarios. Después de guardar, borrar o recibir `VERSION_CONFLICT`: `reload()`. */
+export const useMedications = (elderId: string): ReadResult<Medications> => useRead(getMedications, elderId);
+/**
+ * Tomas entre dos fechas AAAA-MM-DD del adulto mayor, inclusive. `data.today` dice qué día es para él: mostrar los botones de
+ * marcar solo si `localDate <= today`. Después de marcar o recibir `VERSION_CONFLICT`: `reload()`.
+ */
+export const useOccurrences = (elderId: string, from: string, to: string): ReadResult<Occurrences> => useRead(readOccurrences, JSON.stringify([elderId, from, to]));

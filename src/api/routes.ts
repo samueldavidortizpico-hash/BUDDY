@@ -1,7 +1,6 @@
 /**
  * Todas las rutas que usa la app, en un solo lugar. `contract.test.ts` comprueba que cada una está en
  * docs/backend/openapi.yaml y que ninguna está marcada como NO DESPLEGADA en docs/backend/api-dev.md.
- * Medicamentos y horarios (entrega D) no están en dev: no añadirlos aquí hasta que el backend quite esa marca.
  */
 export const ROUTES = {
   getMe: 'GET /me',
@@ -22,6 +21,13 @@ export const ROUTES = {
   getElderLinks: 'GET /elders/{elderId}/links',
   deleteElderLink: 'DELETE /elders/{elderId}/links/{caregiverId}',
   putPrimary: 'PUT /elders/{elderId}/primary',
+  getMedications: 'GET /elders/{elderId}/medications',
+  putMedication: 'PUT /elders/{elderId}/medications/{medId}',
+  deleteMedication: 'DELETE /elders/{elderId}/medications/{medId}',
+  putSchedule: 'PUT /elders/{elderId}/medications/{medId}/schedules/{schedId}',
+  deleteSchedule: 'DELETE /elders/{elderId}/medications/{medId}/schedules/{schedId}',
+  getOccurrences: 'GET /elders/{elderId}/occurrences',
+  putOccurrence: 'PUT /elders/{elderId}/occurrences/{occId}',
 } as const;
 
 type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';

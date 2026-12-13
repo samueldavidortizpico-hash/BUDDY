@@ -14,13 +14,14 @@ import { devicesApi } from './devices';
 import { eldersApi } from './elders';
 import { ApiError } from './errors';
 import { meApi } from './me';
+import { medicationsApi } from './medications';
 import { getPushToken } from './push-token';
 
 const api = createApiClient({ baseUrl: BACKEND_CONFIG.aws?.apiBaseUrl ?? null, tokens: authService });
 
 export const { getMe, putMe } = meApi(api, () => authService.signOut('wrong_role'));
 
-export const { registerDevice, unregisterDevice } = devicesApi({
+const devices = devicesApi({
   api,
   keys: secureKeys,
   session: async () => {
@@ -34,10 +35,14 @@ export const { registerDevice, unregisterDevice } = devicesApi({
   newId: randomUUID,
   getPushToken,
 });
+export const { registerDevice, unregisterDevice } = devices;
 
 export const { createElder, createTemporaryPassword, getElder, updateElder } = eldersApi(api, randomUUID);
 export const { getConsent, grantConsent, revokeConsent } = consentsApi(api);
 export const { createInvite, getInvites, revokeInvite, redeemInvite, getElderLinks, revokeLink, transferPrimary } = circleApi(api);
+export const { getMedications, saveMedication, deleteMedication, saveSchedule, deleteSchedule, getOccurrences, answerOccurrence } = medicationsApi(api, () =>
+  devices.deviceId().catch(() => undefined),
+);
 
 export { ApiError, isApiError, type ApiErrorCode } from './errors';
 export type { ElderLink, Invite, InviteCreated, InviteKind, RedeemInput, Redeemed } from './circle';
@@ -45,3 +50,16 @@ export type { Consent, ConsentType } from './consents';
 export type { DeviceRegistration, RegisterDeviceOptions } from './devices';
 export type { Elder, ElderCreated, ElderPatch, Gender } from './elders';
 export type { Link, LinkRole, Locale, Me, MeInput, MeResult, Profile } from './me';
+export type {
+  AnswerInput,
+  DoseUnit,
+  Medication,
+  MedicationForm,
+  MedicationInput,
+  Medications,
+  Occurrence,
+  Occurrences,
+  Schedule,
+  ScheduleInput,
+  ScheduleSaved,
+} from './medications';

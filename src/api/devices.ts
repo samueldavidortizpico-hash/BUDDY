@@ -58,6 +58,7 @@ export function devicesApi({ api, keys, session, platform, appVersion, newId, ge
   }
 
   return {
+    deviceId,
     /** Se puede llamar cada vez que se abre la app: si el token cambió, lo actualiza. */
     async registerDevice(options: RegisterDeviceOptions = {}): Promise<DeviceRegistration> {
       const token = options.expoPushToken ?? (platform ? await getPushToken() : null);

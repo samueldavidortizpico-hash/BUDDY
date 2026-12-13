@@ -32,6 +32,11 @@ export const nullable =
   <T>(parse: Parse<T>): Parse<T | null> =>
   (v) =>
     v === null || v === undefined ? null : parse(v);
+/** Un campo que el contrato omite cuando está vacío. */
+export const optional =
+  <T>(parse: Parse<T>): Parse<T | undefined> =>
+  (v) =>
+    v === null || v === undefined ? undefined : parse(v);
 /** Un valor que esta versión de la app no conoce se lee como `null`. Solo donde `null` es lo seguro (un rol sin permisos). */
 export const knownOrNull =
   <T extends string>(...allowed: readonly T[]): Parse<T | null> =>
