@@ -66,6 +66,7 @@
     "lint": "expo lint",
     "test": "jest",
     "check:headers": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-headers.ts",
+    "check:encryption": "node scripts/check-prod-encryption.mjs",
     "typecheck": "tsc --noEmit"
   },
   "private": true,
