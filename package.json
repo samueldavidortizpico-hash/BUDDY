@@ -79,8 +79,14 @@
       "<rootDir>/jest.setup.ts"
     ],
     "resolver": "react-native-reanimated/jest/resolver",
+    "moduleNameMapper": {
+      "amazon-cognito-identity-js/dist/BigInteger-.+[.]js$": "<rootDir>/node_modules/amazon-cognito-identity-js/dist/BigInteger-URY7EU5E.cjs"
+    },
+    "transform": {
+      "amazon-cognito-identity-js.+[.]cjs$": "<rootDir>/scripts/jest-cognito-transform.js"
+    },
     "transformIgnorePatterns": [
-      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|@noble))",
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|@noble|amazon-cognito-identity-js))",
       "/node_modules/react-native-reanimated/plugin/",
       "/node_modules/@react-native/babel-preset/"
     ],

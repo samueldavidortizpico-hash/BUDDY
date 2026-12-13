@@ -24,6 +24,7 @@ jest.mock('expo-crypto', () => {
     CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
     CryptoEncoding: { HEX: 'hex' },
     randomUUID: () => nodeCrypto.randomUUID(),
+    getRandomValues: (a: Uint8Array) => nodeCrypto.webcrypto.getRandomValues(a),
     getRandomBytesAsync: async (n: number) => new Uint8Array(nodeCrypto.randomBytes(n)),
     digestStringAsync: async (_alg: string, data: string) => nodeCrypto.createHash('sha256').update(data).digest('hex'),
   };
@@ -33,6 +34,7 @@ jest.mock('expo-crypto', () => {
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
     getItemAsync: async (k: string) => store.get(k) ?? null,
     setItemAsync: async (k: string, v: string) => {
       store.set(k, v);
@@ -53,6 +55,7 @@ jest.mock('expo-notifications', () => {
     AndroidImportance: { HIGH: 4 },
     setNotificationHandler: jest.fn(),
     setNotificationChannelAsync: jest.fn(async () => null),
+    getExpoPushTokenAsync: jest.fn(async () => ({ type: 'expo', data: 'ExponentPushToken[PRUEBA]' })),
     getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
     requestPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
     cancelAllScheduledNotificationsAsync: jest.fn(async () => {
