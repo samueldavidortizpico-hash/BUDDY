@@ -1,0 +1,36 @@
+/** La app frente a la copia del contrato (docs/backend). Lectura por texto: basta y no añade un analizador de YAML. */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { SERVER_ERROR_CODES } from '../errors';
+import { ROUTES } from '../routes';
+
+const read = (name: string) => readFileSync(join(__dirname, '../../../docs/backend', name), 'utf8').replace(/\r/g, '');
+const yaml = read('openapi.yaml');
+const guide = read('api-dev.md');
+
+const declared = new Set<string>();
+let path = '';
+for (const line of yaml.slice(yaml.indexOf('\npaths:')).split('\n')) {
+  path = /^ {2}(\/\S*):/.exec(line)?.[1] ?? path;
+  const method = /^ {4}(get|put|post|delete|patch):/.exec(line)?.[1];
+  if (method) declared.add(`${method.toUpperCase()} ${path}`);
+}
+
+it('toda ruta que usa la app está en el contrato', () => {
+  expect(declared.size).toBeGreaterThan(15);
+  expect(Object.values(ROUTES).filter((r) => !declared.has(r))).toEqual([]);
+});
+
+it('la app no usa rutas sin desplegar (medicamentos y horarios)', () => {
+  const pending = [...guide.matchAll(/\*\*NO DESPLEGADA\*\* `([A-Z]+ \S+)`/g)].map((m) => m[1]);
+  expect(pending).toHaveLength(5);
+  expect(Object.values(ROUTES).filter((r) => pending.includes(r))).toEqual([]);
+  expect(Object.values(ROUTES).filter((r) => r.includes('medications'))).toEqual([]);
+});
+
+it('la app conoce exactamente los códigos de error del contrato', () => {
+  const block = /\n {4}Error:\n[\s\S]*?enum:\s*(?:\[([\s\S]*?)\]|((?:\s*- [A-Z_]+)+))/.exec(yaml);
+  const codes = (block?.[1] ?? block?.[2] ?? '').match(/[A-Z_]{3,}/g) ?? [];
+  expect([...codes].sort()).toEqual([...SERVER_ERROR_CODES].sort());
+});
