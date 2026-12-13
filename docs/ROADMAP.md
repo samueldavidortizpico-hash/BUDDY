@@ -34,7 +34,7 @@ Jest; lo que necesita un dispositivo está en `docs/PRUEBAS_EN_DISPOSITIVO.md`; 
 |---|---|---|
 | Revisión farmacológica avanzada (nivel 2, clases ATC) | `level2Review` (apagado; `EXPO_PUBLIC_LEVEL2_REVIEW=on`) | Revisión de un profesional de salud (`docs/BASE_FARMACOLOGICA.md`) |
 | Análisis farmacológico verificado (interacciones, nivel 3) | — | Base con licencia comercial y revisión profesional |
-| IA conversacional real | — | Edge Function con la clave en el servidor (`docs/IA_BUDDY.md`) |
+| IA conversacional real | — | Función del servidor (AWS) que guarde la clave (`docs/IA_BUDDY.md`) |
 | Nutrición (análisis de etiquetas de alimentos) | `foodAnalysis` | Decisión del dueño; el evaluador queda en `/food` |
 | Reloj y datos de salud | `watch` | Build instalable, HealthKit / Health Connect |
 | Zonas seguras | — | Ubicación en segundo plano y consentimiento revocable |
@@ -43,7 +43,7 @@ Jest; lo que necesita un dispositivo está en `docs/PRUEBAS_EN_DISPOSITIVO.md`; 
 
 | Fase | Contenido | Requisitos |
 |---|---|---|
-| Backend (Supabase o AWS, por decidir) | Cuentas del adulto mayor creadas por el administrador en el servidor, sincronización entre los dos celulares, **envío de señales de vida (`HeartbeatRepository`)**, alertas remotas al hijo, invitaciones familiares | Decisión del dueño, RLS o equivalente probado, `docs/SUPABASE_PLAN.md` |
+| Backend (AWS, en curso) | En dev: cuentas del adulto mayor, consentimiento, invitaciones y vínculos, medicamentos, horarios y tomas. Falta: conectar las pantallas, alertas remotas al hijo y **señales de vida (`HeartbeatRepository`)** | Permisos del servidor probados, contrato en `docs/backend/` |
 | Notificaciones remotas | Aviso al hijo cuando el adulto mayor no responde, con la app cerrada | Backend y build instalable |
 | Seguridad y legal | Antes de la beta (`docs/SECURITY.md`) | Revisión legal en Colombia |
 | Piloto con familias | Metas a validar de `docs/PRODUCTO.md` | Lo anterior |
@@ -92,11 +92,11 @@ Hitos 3 a 8: existencias exactas e idempotentes con avisos a 3 días, evaluador 
 
 | Fase | Contenido | Requisitos |
 |---|---|---|
-| 2 | Supabase: cuentas del adulto mayor creadas por el administrador **mediante Edge Function** (nunca desde la app), sincronización y Realtime entre los dos celulares | Proyecto de Supabase, RLS probada, `docs/SUPABASE_PLAN.md` |
+| 2 | Servidor (hoy AWS): cuentas del adulto mayor creadas por el administrador **en el servidor** (nunca desde la app) y sincronización entre los dos celulares | Permisos del servidor probados, `docs/backend/` |
 | 3 | Notificaciones remotas (aviso al cuidador cuando el adulto mayor no responde) | Fase 2 y build instalable |
 | 4 | Seguridad y legal antes de la beta (ver `docs/SECURITY.md`) | Revisión legal en Colombia |
 | 5 | Ubicación en segundo plano y zonas seguras | Build instalable, consentimiento revocable |
-| 6 | **IA con Edge Function** (`docs/IA_BUDDY.md`): asistente que propone acciones confirmadas por el cuidador y explica solo datos de fuentes verificadas; **lectura de fotos** de cajas y de tablas nutricionales como borrador sin confirmar | Clave solo en el servidor, consentimiento para IA, evaluación de 100 preguntas aprobada |
+| 6 | **IA desde el servidor** (`docs/IA_BUDDY.md`): asistente que propone acciones confirmadas por el cuidador y explica solo datos de fuentes verificadas; **lectura de fotos** de cajas y de tablas nutricionales como borrador sin confirmar | Clave solo en el servidor, consentimiento para IA, evaluación de 100 preguntas aprobada |
 | 7 | **Base verificada de interacciones y contraindicaciones** (licencia comercial) y **revisión profesional** (médico y farmacéutico) de reglas, umbrales y textos; activar el nivel 2 para pacientes reales | Contrato con el proveedor, revisión regulatoria (`docs/BASE_FARMACOLOGICA.md`) |
 | 8 | Reloj y datos de salud (HealthKit / Health Connect) | Build instalable |
 | 9 | Planes premium | Fases 2 a 6 |

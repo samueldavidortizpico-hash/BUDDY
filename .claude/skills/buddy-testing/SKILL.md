@@ -1,6 +1,6 @@
 ---
 name: buddy-testing
-description: Estrategia y buenas prácticas de pruebas para BUDDY (React Native + Expo SDK 58 + TypeScript + Supabase). Usar al escribir, revisar o planear pruebas (Jest, React Native Testing Library, integración, E2E con Maestro), al implementar navegación, registro de medicamentos, alarmas/horarios/zonas horarias, permisos, autenticación o accesibilidad, y antes de dar por aprobada cualquier fase del proyecto.
+description: Estrategia y buenas prácticas de pruebas para BUDDY (React Native + Expo SDK 58 + TypeScript, con servidor propio en AWS). Usar al escribir, revisar o planear pruebas (Jest, React Native Testing Library, integración, E2E con Maestro), al implementar navegación, registro de medicamentos, alarmas/horarios/zonas horarias, permisos, autenticación o accesibilidad, y antes de dar por aprobada cualquier fase del proyecto.
 ---
 
 # BUDDY — Pruebas
@@ -38,7 +38,7 @@ Config mínima en `package.json`: `"jest": { "preset": "jest-expo" }` y script `
 |---|---|---|---|
 | Unitarias | Jest | Lógica pura: cálculo de horarios, dosis, validaciones, mapeos de datos | `src/**/__tests__/*.test.ts` junto al código |
 | Componentes | RNTL | Render, interacción, estados de carga/error/vacío, accesibilidad | `src/**/__tests__/*.test.tsx` |
-| Integración | Jest + RNTL + mocks de módulos nativos y Supabase | Flujos de varias pantallas/hooks con datos simulados | `src/__tests__/integration/` |
+| Integración | Jest + RNTL + mocks de módulos nativos, Cognito y la API | Flujos de varias pantallas/hooks con datos simulados | `src/__tests__/integration/` |
 | E2E | Maestro | Flujos críticos en dispositivo/emulador real | `.maestro/*.yaml` |
 
 Regla: la lógica de negocio (horarios, dosis, zonas horarias) se extrae a funciones puras para probarla en unitarias. No pruebes cálculo de fechas a través de la UI.
@@ -47,7 +47,7 @@ Regla: la lógica de negocio (horarios, dosis, zonas horarias) se extrae a funci
 
 - Una función, un comportamiento por `it`. Nombres en lenguaje de dominio: `it('no programa dosis después de la fecha de fin del tratamiento')`.
 - Sin dependencia del reloj real: `jest.useFakeTimers()` + `jest.setSystemTime(new Date('2026-03-29T00:30:00Z'))`.
-- Sin red real ni Supabase real en unitarias. Mockea en el límite (el módulo cliente de Supabase), no dentro de cada componente.
+- Sin red real ni servidor real en unitarias. Mockea en el límite (`fetch`, o `@/api` y `@/auth` en pantallas), no dentro de cada componente.
 - Prueba casos límite explícitos: listas vacías, `null`/`undefined` de la BD, strings con espacios, dosis `0` o negativas, fechas inválidas.
 
 ## 3. Pruebas de componentes (RNTL)
@@ -61,8 +61,8 @@ Regla: la lógica de negocio (horarios, dosis, zonas horarias) se extrae a funci
 ## 4. Pruebas de integración
 
 - Mocks de módulos nativos de Expo en `jest.setup.ts` (`expo-notifications`, `expo-secure-store`, `expo-camera`, `expo-image-picker`, `expo-localization`) con implementaciones controlables por test.
-- Supabase: mock del cliente con respuestas tipadas (usar los tipos generados de la BD). Probar errores de red, sesión expirada y respuestas parciales.
-- Las políticas RLS se prueban aparte contra una base local (`supabase start`) o rama de desarrollo, **nunca** contra producción: un usuario no debe leer medicamentos de otro paciente salvo vínculo cuidador/paciente autorizado.
+- Servidor: Cognito simulado (`src/testing/fake-cognito.ts`) y respuestas de la API con la forma de `docs/backend/openapi.yaml`. Probar errores de red, sesión expirada y respuestas que no cumplen el contrato.
+- Los permisos del servidor se prueban en el repo `buddy-backend` y con sus pruebas de humo en dev, **nunca** contra producción: un usuario no debe leer medicamentos de otro paciente salvo vínculo cuidador/paciente autorizado.
 
 ## 5. Navegación (Expo Router)
 
@@ -79,7 +79,7 @@ Casos mínimos:
 - Duplicados: mismo medicamento activo dos veces → advertencia, no bloqueo silencioso.
 - Editar/eliminar un medicamento reprograma o cancela sus alarmas (verificar llamadas al mock de notificaciones).
 - Datos extraídos de foto/IA quedan como **borrador sin confirmar** hasta que el usuario los verifica (ver Skill `buddy-medical-safety`).
-- Persistencia: lo que se guarda en Supabase coincide con lo mostrado; un fallo de red no pierde lo escrito.
+- Persistencia: lo que se guarda en el servidor coincide con lo mostrado; un fallo de red no pierde lo escrito.
 
 ## 7. Alarmas, horarios y zonas horarias
 
@@ -101,7 +101,7 @@ Mock de `expo-notifications`: verificar argumentos de `scheduleNotificationAsync
 
 - Permisos (notificaciones, cámara, galería): probar `granted`, `denied`, `undetermined` y "denegado permanentemente" → la UI explica por qué se necesita y ofrece abrir ajustes; la app no se bloquea.
 - Sin permiso de notificaciones, la pantalla de medicamentos muestra una advertencia visible: el usuario debe saber que no recibirá alarmas.
-- Auth (Supabase): login correcto, credenciales inválidas, sesión expirada/refresh, logout limpia datos locales y cancela notificaciones del usuario, sesión almacenada en `expo-secure-store` (no tokens en claro en AsyncStorage).
+- Auth (Cognito, `@/auth`): login correcto, credenciales inválidas, sesión expirada/refresh, logout limpia datos locales y cancela notificaciones del usuario, sesión almacenada en `expo-secure-store` (no tokens en claro en AsyncStorage).
 - Roles: paciente vs cuidador; un cuidador solo ve pacientes vinculados.
 
 ## 9. Accesibilidad
@@ -120,7 +120,7 @@ Público objetivo: adultos mayores. Es requisito, no extra.
 - Flujos en `.maestro/`, uno por journey crítico: `login.yaml`, `registrar-medicamento.yaml`, `confirmar-toma.yaml`, `permisos-notificaciones.yaml`.
 - Selecciona por `id` (`testID`) o texto accesible; nunca por coordenadas.
 - Ejecutar contra **build de desarrollo/preview**, no Expo Go, cuando haya módulos nativos.
-- Datos: cuenta de pruebas en un proyecto Supabase de desarrollo con datos sembrados ficticios. Nunca datos reales de pacientes.
+- Datos: cuentas [PRUEBA] en el servidor de desarrollo (buddy-dev) con datos ficticios. Nunca datos reales de pacientes.
 - CI: EAS Workflows con job de Maestro (consultar la documentación del SDK vigente antes de configurarlo).
 
 ## 11. Verificación antes de aprobar cada fase
