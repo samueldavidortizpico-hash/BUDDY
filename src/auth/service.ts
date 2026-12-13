@@ -7,7 +7,7 @@
  *
  * Un error de red o del almacenamiento nunca termina la sesión: solo el rechazo del servidor.
  */
-import './random';
+import './hermes-globals';
 import './fast-srp';
 
 import { CognitoAuth, type SignInOutput } from 'amazon-cognito-identity-js';
