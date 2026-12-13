@@ -7,8 +7,11 @@ import { authService } from '@/auth/instance';
 import { secureKeys } from '@/auth/secure-store';
 import { BACKEND_CONFIG } from '@/config/env';
 
+import { circleApi } from './circle';
 import { createApiClient } from './client';
+import { consentsApi } from './consents';
 import { devicesApi } from './devices';
+import { eldersApi } from './elders';
 import { ApiError } from './errors';
 import { meApi } from './me';
 import { getPushToken } from './push-token';
@@ -32,6 +35,13 @@ export const { registerDevice, unregisterDevice } = devicesApi({
   getPushToken,
 });
 
+export const { createElder, createTemporaryPassword, getElder, updateElder } = eldersApi(api, randomUUID);
+export const { getConsent, grantConsent, revokeConsent } = consentsApi(api);
+export const { createInvite, getInvites, revokeInvite, redeemInvite, getElderLinks, revokeLink, transferPrimary } = circleApi(api);
+
 export { ApiError, isApiError, type ApiErrorCode } from './errors';
+export type { ElderLink, Invite, InviteCreated, InviteKind, RedeemInput, Redeemed } from './circle';
+export type { Consent, ConsentType } from './consents';
 export type { DeviceRegistration, RegisterDeviceOptions } from './devices';
+export type { Elder, ElderCreated, ElderPatch, Gender } from './elders';
 export type { Link, LinkRole, Locale, Me, MeInput, MeResult, Profile } from './me';

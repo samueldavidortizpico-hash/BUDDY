@@ -8,6 +8,20 @@ export const ROUTES = {
   putMe: 'PUT /me',
   putDevice: 'PUT /devices/{deviceId}',
   deleteDevice: 'DELETE /devices/{deviceId}',
+  createElder: 'POST /elders',
+  getElder: 'GET /elders/{elderId}',
+  updateElder: 'PUT /elders/{elderId}/profile',
+  createTemporaryPassword: 'POST /elders/{elderId}/temporary-password',
+  getConsent: 'GET /me/consents/{type}',
+  putConsent: 'PUT /me/consents/{type}',
+  deleteConsent: 'DELETE /me/consents/{type}',
+  createInvite: 'POST /elders/{elderId}/invites',
+  getInvites: 'GET /elders/{elderId}/invites',
+  deleteInvite: 'DELETE /elders/{elderId}/invites/{inviteId}',
+  redeemInvite: 'POST /invites/redeem',
+  getElderLinks: 'GET /elders/{elderId}/links',
+  deleteElderLink: 'DELETE /elders/{elderId}/links/{caregiverId}',
+  putPrimary: 'PUT /elders/{elderId}/primary',
 } as const;
 
 type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';
