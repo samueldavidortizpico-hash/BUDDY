@@ -1,6 +1,6 @@
 /**
  * Elige la implementación de autenticación. Hoy solo existe la local (cuentas en este teléfono). El proveedor de
- * Cognito llegará detrás de `BACKEND_CONFIG` (src/config/env.ts); Supabase se eliminó el 2026-12-11 (auditoría S5).
+ * Las cuentas del servidor (Cognito) están en `@/auth` y `@/api`, todavía sin conectar a las pantallas.
  */
 import type { AuthService } from '@/domain/auth';
 

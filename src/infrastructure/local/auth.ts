@@ -1,7 +1,7 @@
 /**
  * LocalAuthProvider: cuentas en el dispositivo. Es una BARRERA DE DISPOSITIVO, no seguridad de servidor:
  * quien tenga el teléfono desbloqueado y herramientas de depuración podría leer los datos locales.
- * La seguridad real llega con SupabaseAuthProvider (docs/SUPABASE_PLAN.md).
+ * La seguridad real es la del servidor (`@/auth`).
  *
  * - Contraseña: sal aleatoria de 16 bytes + scrypt (N=2^14, r=8). Las cuentas antiguas (SHA-256 iterado) se migran
  *   a scrypt al iniciar sesión con la contraseña correcta. Códigos de recuperación y PIN: SHA-256 iterado (`hashSecret`).

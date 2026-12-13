@@ -96,7 +96,7 @@ export interface Handoff {
 
 /**
  * Entrada del registro de cambios local (ChangeLog). Toda escritura deja una: es lo que el SyncEngine enviará al
- * servidor para reflejar los cambios en el otro celular (docs/SUPABASE_PLAN.md). Sin datos de salud: solo ids.
+ * servidor para reflejar los cambios en el otro celular (docs/SINCRONIZACION.md). Sin datos de salud: solo ids.
  */
 export interface ChangeEntry {
   id: string;
@@ -120,7 +120,7 @@ export interface DbState extends Tables {
   /** Borradores de asistentes (registro, medicamento) por cuenta. */
   drafts: Record<string, Record<string, unknown>>;
   handoff: Handoff | null;
-  /** Última sincronización por cuenta (Supabase). */
+  /** Última sincronización por cuenta. */
   lastPulledAt: Record<string, string>;
   changelog: ChangeEntry[];
 }

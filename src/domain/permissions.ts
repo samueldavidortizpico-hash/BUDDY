@@ -5,7 +5,7 @@
  * La enfermera (V4.3, plan Salud) recibe los avisos, confirma las tomas que administra, registra cada día cómo se
  * siente la persona y lleva las existencias (compras y correcciones). No crea ni cambia medicamentos, horarios ni
  * accesos, no usa el chat y no decide sobre la ubicación de la persona.
- * Las políticas RLS de Supabase replicarán esta regla en el servidor (docs/SUPABASE_PLAN.md).
+ * El servidor aplica sus propios permisos por vínculo (docs/backend/api-dev.md).
  */
 import type { ActionType } from './assistant/types';
 import { dataOwnerId, type AuthUser } from './auth';

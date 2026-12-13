@@ -255,6 +255,6 @@ describe('SEC-07 · cerrar sesión no deja avisos del usuario anterior', () => {
   });
 });
 
-// FUN-02/03 (sincronización) y SEC-10/FUN-04 (identidad remota) probaban el adaptador de Supabase, eliminado el
+// FUN-02/03 (sincronización) y SEC-10/FUN-04 (identidad remota) probaban el adaptador del servidor anterior, eliminado el
 // 2026-12-11 (auditoría S5). La regla de SEC-10 sigue en pie para Cognito: el rol y el vínculo salen de los claims que
 // escribe el servidor, nunca de atributos que el usuario pueda editar (docs/auditoria-app-v1.md §3.1).

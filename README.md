@@ -2,7 +2,7 @@
 
 BUDDY es una aplicación móvil Expo para ayudar a familiares y cuidadores a organizar rutinas, medicamentos y registros de bienestar de adultos mayores. La experiencia prioriza una pantalla sencilla para el adulto mayor y un panel de organización para el cuidador.
 
-> **Estado actual:** prototipo funcional con datos locales. La autenticación local y la sincronización con Supabase no equivalen a un servicio de producción validado. No se deben usar datos reales de salud hasta completar la revisión de privacidad, seguridad y operación descrita en `docs/AUDITORIA_INTEGRAL_Y_MEJORAS.md`.
+> **Estado actual:** prototipo funcional con datos locales. La autenticación local y la sincronización no equivalen a un servicio de producción validado. No se deben usar datos reales de salud hasta completar la revisión de privacidad, seguridad y operación descrita en `docs/AUDITORIA_INTEGRAL_Y_MEJORAS.md`.
 
 ## Ejecutar la app
 
@@ -37,7 +37,8 @@ npx expo install --check
 - `src/components/`: componentes compartidos, incluido el robot vectorial.
 - `src/domain/`: reglas y modelos de negocio.
 - `src/state/`: estado de sesión, datos y acciones.
-- `src/infrastructure/`: persistencia local, autenticación y adaptadores de Supabase.
+- `src/infrastructure/`: persistencia local, autenticación local y sincronización (desactivada).
+- `src/auth/` y `src/api/`: sesión y llamadas al servidor (contrato en `docs/backend/`).
 - `src/theme/`, `src/i18n/`: apariencia, accesibilidad visual y textos.
 - `src/__tests__/`: regresiones de rutas y flujos.
 
