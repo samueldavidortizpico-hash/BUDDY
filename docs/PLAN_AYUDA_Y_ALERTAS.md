@@ -13,8 +13,8 @@ Samuel.
 | 40 min sin respuesta y nadie la atendió | Familiares y enfermera | Tienes una alerta en BUDDY | Abre la app para ver los detalles. |
 | Botón de ayuda | Todos los vinculados a la vez | Te piden ayuda en BUDDY | Abre la app ahora. |
 
-La app no los reescribe. Sin nombres, medicamentos, horas ni datos de salud, y sin la palabra "emergencia". Esas dos últimas reglas
-valen también para las pantallas de abajo: dicen "1 toma sin respuesta", nunca cuál.
+La app no los reescribe. No llevan nombres, medicamentos, horas ni datos de salud, ni la palabra "emergencia". Las pantallas de abajo
+tampoco nombran el medicamento ("1 toma sin respuesta", nunca cuál) ni usan esa palabra.
 
 ## 1. Adulto mayor: botón de ayuda
 
