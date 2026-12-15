@@ -124,15 +124,16 @@ export const PLANS: Record<PlanId, PlanInfo> = {
 /** Plan destacado en la pantalla de planes (configurable). */
 export const RECOMMENDED_PLAN: PaidPlanId = 'family';
 
-/** Filas de "Compara los planes": función y desde qué plan está incluida (`free` = en todos). */
+/**
+ * Filas de "Compara los planes": función y desde qué plan está incluida (`free` = en todos). Solo lo que ya existe: el reloj
+ * y el reporte para el médico vuelven cuando funcionen (2026-12-15; lo vigila planes-v1.test.tsx).
+ */
 export const COMPARISON: { label: string; from: PlanId }[] = [
   { label: 'Medicamentos, recordatorios y aviso escalonado', from: 'free' },
   { label: 'Existencias y pedir ayuda', from: 'free' },
   { label: 'Chequeo diario y alertas de seguridad', from: 'free' },
   { label: 'Chat con BUDDY', from: 'plus' },
   { label: 'Gráficas, historial y sueño con tendencias', from: 'plus' },
-  { label: 'Reloj inteligente', from: 'plus' },
-  { label: 'Reporte para el médico', from: 'plus' },
   { label: 'Rol de enfermera', from: 'health' },
   { label: 'Varios familiares con roles', from: 'family' },
   { label: 'Turnos, notas y vista de familia', from: 'family' },
