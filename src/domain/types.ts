@@ -1,6 +1,6 @@
 /**
  * Modelo de dominio de BUDDY v2.1. Fechas de calendario en hora local `YYYY-MM-DD`; horas `HH:mm` (24 h, local);
- * instantes en ISO 8601. Todo registro lleva `SyncMeta` para sincronizar con Supabase (docs/SUPABASE_PLAN.md).
+ * instantes en ISO 8601. Todo registro lleva `SyncMeta` para sincronizar con el servidor (docs/SINCRONIZACION.md).
  */
 import type { TextScale } from '@/theme';
 
@@ -72,6 +72,12 @@ export interface Elder extends SyncMeta {
   locationConsent?: LocationConsent;
   locationRequestedAt?: Timestamp | null;
   locationDecidedAt?: Timestamp | null;
+  /**
+   * Trazabilidad del consentimiento: quién lo decidió (id de la cuenta con sesión) y por qué vía: con la cuenta propia
+   * del adulto mayor (`account`) o en el teléfono entregado por su administrador (`handoff`).
+   */
+  locationDecidedBy?: string | null;
+  locationDecidedVia?: 'account' | 'handoff' | null;
   firstName: string;
   lastName: string;
   gender: Gender;
@@ -294,7 +300,8 @@ export interface CheckinAnswer extends SyncMeta {
   /** ¿Tiene algún malestar? */
   unwell: boolean | null;
   /** Respuestas exactas de automatizaciones, además de las métricas diarias ya normalizadas. */
-  automationAnswers?: Record<string, { answer: string; respondedAt: Timestamp }>;
+  /** `waterEntryId`: el vaso que esa respuesta sumó (para no sumarlo dos veces ni dejarlo si la respuesta cambia). */
+  automationAnswers?: Record<string, { answer: string; respondedAt: Timestamp; waterEntryId?: string }>;
 }
 
 // ── Avisos ───────────────────────────────────────────────────
@@ -338,6 +345,8 @@ export interface AccountSettings extends SyncMeta {
   /** PIN de 4 dígitos (hash con sal) para salir de la pantalla del adulto mayor. */
   pinHash: string | null;
   pinSalt: string | null;
+  /** Sin valor = SHA-256 iterado (anterior a 2026-12-11): se migra a scrypt al escribir el PIN correcto. */
+  pinKdf?: 'scrypt';
   myAlerts: Record<AlertKind, boolean>;
   permissions: { camera: boolean; notifications: boolean; health: boolean };
   demoMode: boolean;

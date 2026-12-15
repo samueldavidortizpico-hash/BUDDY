@@ -33,6 +33,8 @@ yarn-error.*
 # local env files
 .env*
 !.env.example
+# Identificadores públicos del servidor de desarrollo
+!.env.development
 
 # typescript
 *.tsbuildinfo
@@ -53,3 +55,6 @@ graphify-out/
 # Exportaciones web para capturas
 dist-*/
 .playwright-cli/
+
+# JetBrains / Android Studio
+.idea/

@@ -16,6 +16,8 @@ import { homeHrefFor } from '@/state/nav';
 import { sessionActions, useSession } from '@/state/session';
 import { RenderProviders, seedRenderData, testUser } from '@/testing/render-fixtures';
 
+// Los planes de pago están apagados en la V1 (FEATURES.paidPlans); estas pruebas cubren el código que se conserva.
+jest.mock('@/config/features', () => ({ FEATURES: { ...jest.requireActual('@/config/features').FEATURES, paidPlans: true } }));
 jest.mock('react-native-purchases', () => ({ __esModule: true, default: {}, LOG_LEVEL: { WARN: 3 } }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('expo-router', () => {

@@ -53,7 +53,7 @@ export interface PlanInfo {
   yearly: number | null;
   /** Para quién es. */
   audience: string;
-  /** 4 o 5 beneficios con ejemplos reales. */
+  /** Beneficios con ejemplos reales: solo lo que ya funciona (auditoría 2026-12-11, P2: nada de reloj, PDF ni avisos en otro celular). */
   benefits: string[];
 }
 
@@ -86,8 +86,6 @@ export const PLANS: Record<PlanId, PlanInfo> = {
       'Chat con BUDDY: "Ponle losartán a las 6"',
       'Ve cómo durmió tu mamá esta semana',
       'Salud con gráficas e historial de semanas y meses',
-      'Reloj inteligente: pasos y actividad',
-      'Reporte en PDF para llevar al médico',
     ],
   },
   health: {
@@ -100,7 +98,7 @@ export const PLANS: Record<PlanId, PlanInfo> = {
     audience: 'Si una enfermera te ayuda',
     benefits: [
       'Todo lo de Plus',
-      'La enfermera recibe los avisos en su celular',
+      'La enfermera entra con su propio acceso',
       'Confirma las tomas que le da, con su nombre',
       'Registra cada día cómo se siente',
       'Lleva las existencias de los medicamentos',
@@ -116,7 +114,6 @@ export const PLANS: Record<PlanId, PlanInfo> = {
     audience: 'Para toda la familia',
     benefits: [
       'Todo lo de Salud',
-      'Tus hermanos ven lo mismo que tú',
       'Cada familiar con su rol: ver o administrar',
       'Turnos de cuidado: quién acompaña cada día',
       'Notas compartidas y vista de familia',

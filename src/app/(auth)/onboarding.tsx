@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Extrapolation, interpolate, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import Animated, { Extrapolation, interpolate, runOnJS, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
@@ -22,18 +22,23 @@ const MAX_CONTENT = 520;
  * "Paso n de 4" con "Omitir" (no aparece en la última); en cada página, la ilustración en su tarjeta con degradado,
  * la etiqueta de color, el título y el texto; abajo, "Siguiente". La cuarta y "Omitir" llevan a Bienvenido.
  * Al terminar se recuerda en el teléfono y no vuelve a aparecer sola.
+ *
+ * El paso sale de la página CENTRADA, venga del dedo o del botón; al rotar o cambiar el ancho vuelve a quedar centrada, y con
+ * "reducir movimiento" el botón cambia de página sin animación (auditoría UI, UX-04 a UX-06).
  */
 export default function Onboarding() {
   const router = useRouter();
   const t = useTheme();
   const s = useStyles();
   const insets = useSafeAreaInsets();
+  const reduce = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const big = useTextScaleFactor() > 1.15;
   const setAppearance = useAppearanceStore((x) => x.set);
   const pager = useAnimatedRef<Animated.ScrollView>();
   const x = useSharedValue(0);
   const [i, setI] = useState(0);
+  const page = useRef(0);
   const leaving = useRef(false);
   const n = S.slides.length;
   const last = i === n - 1;
@@ -44,9 +49,28 @@ export default function Onboarding() {
   const free = height - insets.top - insets.bottom - TOP_BAR - FOOTER;
   const art = Math.round(Math.max(160, Math.min(cardWidth, free * (big ? 0.36 : 0.5))));
 
+  const settle = useCallback(
+    (p: number) => {
+      page.current = Math.max(0, Math.min(n - 1, p));
+      setI(page.current);
+    },
+    [n],
+  );
   const onScroll = useAnimatedScrollHandler((e) => {
     x.set(e.contentOffset.x);
   });
+  useAnimatedReaction(
+    () => Math.round(x.get() / Math.max(1, width)),
+    (now, before) => {
+      if (now !== before) runOnJS(settle)(now);
+    },
+    [width, settle],
+  );
+  useEffect(() => {
+    x.set(page.current * width);
+    pager.current?.scrollTo({ x: page.current * width, animated: false });
+  }, [width, pager, x]);
+
   const finish = () => {
     if (leaving.current) return;
     leaving.current = true;
@@ -55,8 +79,8 @@ export default function Onboarding() {
   };
   const next = () => {
     if (last) return finish();
-    setI(i + 1);
-    pager.current?.scrollTo({ x: (i + 1) * width, animated: true });
+    settle(i + 1);
+    pager.current?.scrollTo({ x: (i + 1) * width, animated: !reduce });
   };
 
   return (
@@ -87,7 +111,6 @@ export default function Onboarding() {
         showsHorizontalScrollIndicator={false}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / width))}
         style={s.flex}
       >
         {S.slides.map((sl, k) => (
@@ -129,7 +152,7 @@ function Copy({ index, x, width, eyebrow, title, body, active }: { index: number
         <AppText variant="secondaryStrong" color={t.intro[index].eyebrow} maxScale={1.6} style={s.eyebrow}>
           {eyebrow}
         </AppText>
-        <AppText variant="display" color={t.c.text} accessibilityRole="header" style={s.title}>
+        <AppText variant="display" color={t.c.text} accessibilityRole="header">
           {title}
         </AppText>
       </Animated.View>
@@ -179,7 +202,6 @@ const useStyles = makeStyles(() =>
     copy: { paddingHorizontal: spacing.lg, paddingTop: spacing.section, gap: spacing.sm },
     headGroup: { gap: spacing.sm },
     eyebrow: { letterSpacing: 0.4 },
-    title: { fontSize: 34, lineHeight: 40 },
     footer: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
     cta: { borderRadius: radius.pill, minHeight: 62 },
   }),

@@ -1,4 +1,4 @@
-/** Contrato de autenticación. Implementaciones: LocalAuthProvider (dispositivo) y SupabaseAuthProvider (servidor). */
+/** Contrato de autenticación. Implementación: LocalAuthProvider (dispositivo). La del servidor es `@/auth` (Cognito). */
 import type { Role } from './types';
 
 export interface AuthUser {
@@ -33,6 +33,8 @@ export type AuthErrorCode =
   | 'wrong_role'
   | 'revoked'
   | 'forbidden'
+  /** La cuenta se creó pero el servidor exige confirmar el correo: todavía no hay sesión. */
+  | 'confirm_email'
   | 'network'
   | 'unknown';
 
@@ -49,7 +51,7 @@ export class AuthError extends Error {
 }
 
 export interface AuthService {
-  readonly kind: 'local' | 'supabase';
+  readonly kind: 'local' | 'cognito';
   signUp(input: { name: string; email: string; password: string }): Promise<AuthUser>;
   /** Con `role`, rechaza la cuenta si es del otro tipo (selector "Soy administrador / Soy adulto mayor"). */
   signIn(input: { email: string; password: string; role?: Role }): Promise<AuthUser>;
@@ -59,10 +61,14 @@ export interface AuthService {
   /** Envía (o explica por qué no puede enviar) el enlace de recuperación. Nunca revela si el correo existe. */
   resetPassword(email: string): Promise<{ sent: boolean; message: string }>;
   updatePassword(input: { current: string; next: string }): Promise<void>;
-  deleteAccount(password: string): Promise<void>;
   /**
-   * Cuentas del adulto mayor creadas por su administrador. Local: en este teléfono. Supabase: exige una Edge Function con
-   * la clave de servicio (docs/SUPABASE_PLAN.md); la app nunca crea usuarios para otra persona directamente.
+   * Elimina la cuenta del administrador. `linked.elderIds`: sus personas, para eliminar también los accesos (adulto
+   * mayor y enfermera) que creó para ellas; ninguna credencial vinculada debe sobrevivir a su administrador.
+   */
+  deleteAccount(password: string, linked?: { elderIds: string[] }): Promise<void>;
+  /**
+   * Cuentas del adulto mayor creadas por su administrador. Local: en este teléfono. Servidor: `createElder` de `@/api`;
+   * la app nunca crea usuarios para otra persona directamente.
    */
   /** `role`: 'elder' (por defecto) o 'nurse' (V4.3, enfermera de esa persona). */
   createManagedAccount(input: { ownerId: string; elderId: string; name: string; email: string; password: string; role?: ManagedRole }): Promise<AuthUser>;

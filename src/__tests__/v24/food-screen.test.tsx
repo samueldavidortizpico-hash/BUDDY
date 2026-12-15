@@ -9,7 +9,13 @@ import { RenderProviders, seedRenderData } from '@/testing/render-fixtures';
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
   useLocalSearchParams: () => ({}),
+  Redirect: ({ href }: { href: string }) => {
+    const { Text } = jest.requireActual('react-native');
+    return <Text>{`redirect:${href}`}</Text>;
+  },
 }));
+// La pantalla está apagada en la app (Futuro): aquí se enciende para seguir probando su código conservado.
+jest.mock('@/config/features', () => ({ FEATURES: { ...jest.requireActual('@/config/features').FEATURES, foodAnalysis: true } }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
 const F = strings.food;
@@ -37,4 +43,16 @@ it('un plato casero no tiene veredicto', async () => {
   await fireEvent.press(screen.getAllByRole('tab', { name: F.no })[0]); // la primera pregunta: ¿envasado?
   await fireEvent.press(screen.getByRole('button', { name: F.evaluate }));
   expect(within(screen.getByTestId('food-result')).getByText(/consulta con un nutricionista/)).toBeTruthy();
+});
+
+it('con la función apagada, un enlace profundo no abre la pantalla (auditoría 2026-12-11, S7)', async () => {
+  const { FEATURES } = jest.requireMock('@/config/features');
+  FEATURES.foodAnalysis = false;
+  try {
+    await render(<RenderProviders><FoodAnalysis /></RenderProviders>);
+    expect(screen.getByText('redirect:/')).toBeTruthy();
+    expect(screen.queryByLabelText(F.energy)).toBeNull();
+  } finally {
+    FEATURES.foodAnalysis = true;
+  }
 });

@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo } from 'react';
 import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { ZoomIn, useReducedMotion } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -24,7 +25,7 @@ import { strings } from '@/i18n';
 import { useRecords, useUserId } from '@/state/data';
 import { spacing, type StatusKind } from '@/theme';
 import { makeStyles, useTextScaleFactor, useTheme } from '@/theme/provider';
-import { formatClock, toISODate } from '@/utils/dates';
+import { formatClock, toClock, toISODate } from '@/utils/dates';
 
 const S = strings.status;
 const H = strings.summary.home;
@@ -72,12 +73,14 @@ export function StatusHero({ elder, phone }: { elder: Elder; phone?: string }) {
   const look = LOOK[st.level];
   const kind: StatusKind = st.help ? 'action' : look.kind;
   const tone = t.status[kind];
+  const reduce = useReducedMotion();
   return (
     <Card variant="status" status={kind} style={s.hero}>
       <View accessible accessibilityRole="summary" accessibilityLabel={`${S.levels[st.level]}. ${st.reason}`} accessibilityLiveRegion="polite" style={s.heroBody}>
-        <View style={[s.heroIcon, { backgroundColor: t.hc ? t.c.bg : tone.accent }, t.hc && t.hairline]}>
+        {/* V5: al cambiar de estado el icono vuelve a entrar con un resorte corto: el hijo nota que algo cambió. */}
+        <Animated.View key={kind} entering={reduce ? undefined : ZoomIn.springify().damping(13)} style={[s.heroIcon, { backgroundColor: t.hc ? t.c.bg : tone.accent }, t.hc && t.hairline]}>
           <Icon name={st.help ? 'shield' : look.icon} color={t.hc ? t.c.text : t.dark ? t.c.bg : '#FFFFFF'} size={30} strokeWidth={2.4} />
-        </View>
+        </Animated.View>
         <AppText variant="display" color={tone.text} maxScale={1.4}>
           {S.levels[st.level]}
         </AppText>
@@ -103,7 +106,7 @@ export function TodayTiles({ elder }: { elder: Elder }) {
   const water = useRecords('water', { elderId: elder.id }).filter((w) => w.date === today).length;
   const plan = useRecords('waterPlans', { elderId: elder.id })[0];
   const checkin = input.checkins.find((c) => c.date === today);
-  const clock = `${String(input.now.getHours()).padStart(2, '0')}:${String(input.now.getMinutes()).padStart(2, '0')}`;
+  const clock = toClock(input.now);
   const next = dayDoses(input.meds, input.doses, today, input.now, escalationOf(elder.screen).unconfirmedAfterMin).find(
     (it) => (it.status === 'pending' || it.status === 'snoozed') && effectiveTime(it.dose) >= clock,
   );
@@ -118,13 +121,16 @@ export function TodayTiles({ elder }: { elder: Elder }) {
       <AppText variant="h2">{H.today}</AppText>
       <View style={[s.tiles, column && s.tilesColumn]}>
         {tiles.map((x) => (
-          <View key={x.key} style={[s.tile, column ? s.tileWide : s.tileThird, t.hairline]} accessible accessibilityLabel={`${x.label}: ${x.value}`}>
-            <IconTile icon={x.icon} domain={x.domain} />
-            <View style={column ? s.flex : null}>
-              <AppText variant="h3" style={s.tabular}>{x.value}</AppText>
-              <AppText variant="caption" color={t.c.muted}>{x.label}</AppText>
+          // V5: cada mosaico lleva el tinte de su dominio (coral, azul, lavanda) en vez de tres tarjetas blancas iguales.
+          <Card key={x.key} variant="gradient" domain={x.domain} padding={spacing.md} style={[s.tile, column ? s.tileWide : s.tileThird]}>
+            <View style={[column ? s.tileWideBody : s.tileBody]} accessible accessibilityLabel={`${x.label}: ${x.value}`}>
+              <IconTile icon={x.icon} domain={x.domain} />
+              <View style={column ? s.flex : null}>
+                <AppText variant="h3" color={t.domains[x.domain].text} style={s.tabular}>{x.value}</AppText>
+                <AppText variant="caption" color={t.domains[x.domain].muted}>{x.label}</AppText>
+              </View>
             </View>
-          </View>
+          </Card>
         ))}
       </View>
       <View style={s.lines}>
@@ -154,7 +160,7 @@ export function useDailySummaryNotice(elder: Elder) {
   const input = useStatusInput(elder);
   const line = dailySummary(input);
   const time = elder.summaryTime ?? '20:00';
-  const asOf = formatClock(`${String(input.now.getHours()).padStart(2, '0')}:${String(input.now.getMinutes()).padStart(2, '0')}`);
+  const asOf = formatClock(toClock(input.now));
   const body = line ? S.summaryBody(elder.firstName, asOf, line) : null;
   useEffect(() => {
     const [h, m] = time.split(':').map(Number);
@@ -174,9 +180,11 @@ const useStyles = makeStyles((t) =>
     today: { gap: spacing.sm },
     tiles: { flexDirection: 'row', gap: spacing.sm },
     tilesColumn: { flexDirection: 'column' },
-    tile: { gap: spacing.sm, padding: spacing.md, borderRadius: 20, backgroundColor: t.c.surface, ...t.shadow.soft },
+    tile: { overflow: 'hidden' },
+    tileBody: { gap: spacing.sm },
+    tileWideBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     tileThird: { flex: 1, minWidth: 0 },
-    tileWide: { flexDirection: 'row', alignItems: 'center' },
+    tileWide: {},
     lines: { gap: spacing.xs, paddingHorizontal: spacing.xxs },
     line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32 },
   }),

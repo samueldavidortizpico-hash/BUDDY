@@ -18,7 +18,7 @@ import type { AssistantMessage } from '@/domain/types';
 import { formatPhone, normalizeText } from '@/domain/validation';
 import { db, newId, type CollectionName } from '@/infrastructure/local/db';
 import { strings } from '@/i18n';
-import { formatClock, toISODate } from '@/utils/dates';
+import { formatClock, toClock, toISODate } from '@/utils/dates';
 
 import { activeElderId, actor, contactActions, routineActions } from './actions';
 import { medicationActions } from './care';
@@ -117,11 +117,6 @@ function describeRaw(a: AssistantAction): string {
       return '';
   }
 }
-
-const nowClock = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
 
 /** ActionExecutor: verifica el permiso, guarda por el mismo camino que usa Rutina y marca lo nuevo para resaltarlo. */
 export function execute(a: AssistantAction): ExecResult {
@@ -246,7 +241,7 @@ function run(a: AssistantAction): ExecResult {
     }
     case 'send_message': {
       const from = useSession.getState().user?.name.split(' ')[0] ?? 'tu familiar';
-      const r = routineActions.addReminder(`Mensaje de ${from}: ${a.text}`, nowClock(), [], elderId, toISODate(new Date()));
+      const r = routineActions.addReminder(`Mensaje de ${from}: ${a.text}`, toClock(new Date()), [], elderId, toISODate(new Date()));
       return { ok: true, summary: doneText(a), undo: () => routineActions.removeReminder(r.id), refs: [{ coll: 'reminders', id: r.id }], segment: 'more' };
     }
     default:
@@ -369,6 +364,18 @@ export function answerQuery(topic: string, match: string | null, period?: 'week'
       const items = dayDoses(meds, db.list('doses', userId, elderId), today, now).filter((i) => !match || normalizeText(i.medication.name).includes(normalizeText(match)));
       if (!items.length) return match ? `Hoy no hay tomas de ${match} programadas o registradas.` : none;
       return items.map((i) => `${i.medication.name} de las ${formatClock(effectiveTime(i.dose))}: ${strings.meds.statuses[i.status].toLowerCase()}`).join('. ') + '.';
+    }
+    case 'next': {
+      // La siguiente toma pendiente de HOY según lo programado. Sin tomas registradas lo dice (nunca "no le queda nada").
+      const meds = db.list('medications', userId, elderId);
+      if (!meds.length) return 'Aún no hay medicamentos registrados.';
+      const items = dayDoses(meds, db.list('doses', userId, elderId), today, now).filter((i) => !match || normalizeText(i.medication.name).includes(normalizeText(match)));
+      if (!items.length) return match ? `Hoy no hay tomas de ${match} programadas o registradas.` : 'Hoy no hay tomas programadas o registradas.';
+      const pending = items.filter((i) => i.status === 'pending' || i.status === 'snoozed').sort((a, b) => effectiveTime(a.dose).localeCompare(effectiveTime(b.dose)));
+      const late = items.filter((i) => i.status === 'unconfirmed').length;
+      const lateText = late ? ` ${late === 1 ? 'Hay 1 toma sin confirmar' : `Hay ${late} tomas sin confirmar`}.` : '';
+      const n = pending[0];
+      return n ? `Lo próximo: ${n.medication.name} a las ${formatClock(effectiveTime(n.dose))}.${lateText}` : `Hoy ya no le quedan tomas pendientes.${lateText}`;
     }
     default: {
       const a = adherence(db.list('doses', userId, elderId), [today], now);

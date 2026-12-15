@@ -9,19 +9,23 @@ import {
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { ToastProvider } from '@/components/feedback';
 import { ErrorState } from '@/components/states';
+import { BACKEND_CONFIG } from '@/config/env';
 import { BootScreen } from '@/features/boot/boot-screen';
-import { db, useDb } from '@/infrastructure/local/db';
-import { startSession, useSession } from '@/state/session';
+import { db, useOpenFailure } from '@/infrastructure/local/db';
+import { startOver, startSession, useSession } from '@/state/session';
 import { motion } from '@/theme';
 import { ThemeProvider, useAppearanceStore, useTheme } from '@/theme/provider';
 
 SplashScreen.preventAutoHideAsync();
+
+// Avisos de las tomas del servidor. Aparte, para no cargar Cognito en el arranque de quien usa la app sin servidor.
+const ReminderGate = lazy(() => import('@/reminders/reminder-gate'));
 
 const subscribeAppearance = (cb: () => void) => useAppearanceStore.persist.onFinishHydration(cb);
 const appearanceHydrated = () => useAppearanceStore.persist.hasHydrated();
@@ -46,6 +50,7 @@ export default function RootLayout() {
   const dbReady = useSyncExternalStore(db.onReady, db.isReady, db.isReady);
   const appearanceReady = useSyncExternalStore(subscribeAppearance, appearanceHydrated, appearanceHydrated);
   const session = useSession((s) => s.status);
+  const failure = useOpenFailure((s) => s.kind);
 
   // La sesión se lee cuando la base local ya está hidratada (crea los ajustes de la cuenta si faltan).
   useEffect(() => {
@@ -57,10 +62,8 @@ export default function RootLayout() {
   const ready = done.appearance && done.fonts && done.data && done.session;
   const [booting, setBooting] = useState(true);
   const finishBoot = useCallback(() => setBooting(false), []);
-  const retryBoot = useCallback(() => {
-    useDb.persist.rehydrate();
-    useAppearanceStore.persist.rehydrate();
-  }, []);
+  // El tema no se vuelve a leer: la portada solo se dibuja cuando ya está, y al releerlo se desmontaba.
+  const retryBoot = useCallback(() => void db.retryOpen(), []);
 
   // El splash nativo se quita en cuanto la portada puede dibujarse con el tema correcto.
   useEffect(() => {
@@ -75,7 +78,8 @@ export default function RootLayout() {
         <ToastProvider>
           {/* La app se monta detrás en cuanto está lista; la portada se desvanece encima y luego desaparece. */}
           {ready ? <ThemedStack /> : null}
-          {booting ? <BootScreen done={done} onDone={finishBoot} onRetry={retryBoot} /> : null}
+          {ready && BACKEND_CONFIG.aws ? <Suspense fallback={null}><ReminderGate /></Suspense> : null}
+          {booting ? <BootScreen done={done} failure={failure} onDone={finishBoot} onRetry={retryBoot} onStartOver={startOver} /> : null}
         </ToastProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

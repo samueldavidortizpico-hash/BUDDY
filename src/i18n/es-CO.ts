@@ -50,27 +50,12 @@ export const esCO = {
     modes: { auto: 'automática', light: 'clara', dark: 'oscura' } as Record<string, string>,
   },
   onboarding: {
+    // Provisional (docs/conflictos-onboarding.md): textos de la V5.2 en las 4 ilustraciones de la primera apertura.
     slides: [
-      {
-        eyebrow: 'Compañía',
-        title: 'Tu compañero diario',
-        body: 'BUDDY está aquí para acompañarte, ofrecerte tranquilidad y una presencia constante para que siempre te sientas apoyado.',
-      },
-      {
-        eyebrow: 'Cuidado diario',
-        title: 'Tus rutinas bajo control',
-        body: 'Organiza tus medicamentos, citas y actividades de forma sencilla, con recordatorios claros para vivir con total tranquilidad.',
-      },
-      {
-        eyebrow: 'Bienestar',
-        title: '¿Cómo te sientes hoy?',
-        body: 'Un espacio para registrar cómo te sientes, tu descanso y tus emociones, ayudándote a mantener un equilibrio saludable.',
-      },
-      {
-        eyebrow: 'Familia',
-        title: 'Cerca de quienes más quieres',
-        body: 'Une a la familia y a los cuidadores en un entorno seguro y confiable para que todos compartan tranquilidad.',
-      },
+      { eyebrow: 'Compañía', title: 'Hola, soy BUDDY', body: 'Acompaño a tu familiar en casa y te cuento cómo va su día.' },
+      { eyebrow: 'Cuidado diario', title: 'BUDDY le recuerda cada toma', body: 'A la hora exacta, con voz clara y letra grande.' },
+      { eyebrow: 'Bienestar', title: 'Sabes que está bien', body: 'Cada noche, un resumen claro del día. Y un registro útil para su médico.' },
+      { eyebrow: 'Familia', title: 'Si algo falla, te enteras a tiempo', body: 'Una toma sin confirmar o un pedido de ayuda quedan marcados en BUDDY, con a quién llamar.' },
     ],
     scanKey: 'BUDDY advierte posibles contradicciones y NUNCA receta. Por mayor seguridad, consulta siempre con un médico.',
     pharmaSoon: 'Revisión con base farmacológica',
@@ -83,7 +68,6 @@ export const esCO = {
     signIn: 'Ya tengo cuenta',
     progress: (i: number, n: number) => `Paso ${i} de ${n}`,
     skip: 'Omitir',
-    counter: (i: number, n: number) => `${i} de ${n}`,
   },
   auth: {
     signUpTitle: 'Crea tu cuenta',
@@ -144,6 +128,7 @@ export const esCO = {
       locked: (s: number) => `Demasiados intentos. Espera ${s > 90 ? `${Math.ceil(s / 60)} min` : `${s} s`} y vuelve a intentarlo.`,
       unknown: 'No pudimos completar la acción. Inténtalo de nuevo.',
       notConfigured: 'El servidor de cuentas aún no está configurado.',
+      confirmEmail: 'Creamos tu cuenta. Revisa tu correo y toca el enlace para confirmarla; después inicia sesión.',
       required: 'Este dato es obligatorio.',
       wrongRoleElder: 'Esta cuenta es de un adulto mayor. Vuelve y elige "Soy adulto mayor".',
       wrongRoleAdmin: 'Esta cuenta es de un administrador. Vuelve y elige "Soy administrador".',
@@ -527,6 +512,7 @@ export const esCO = {
     held: 'Retenida: confirma antes',
     schedule: 'Horas',
     history: 'Últimas tomas',
+    historySummary: (taken: number, total: number) => `${taken} de ${total} tomadas`,
   },
   scan: {
     title: 'Escanear envase',
@@ -568,6 +554,8 @@ export const esCO = {
     no: 'No',
     mealQ: { breakfast: '¿Ya desayunaste?', lunch: '¿Ya almorzaste?', dinner: '¿Ya cenaste?', snack: '¿Ya comiste la merienda?' } as Record<string, string>,
     notYet: 'Todavía no',
+    // Respuestas de ánimo y sueño. care.automationResponse compara el texto normalizado con 'mal' y 'regular'.
+    answers: { great: 'Excelente', good: 'Bien', regular: 'Regular', bad: 'Mal' },
     activityQ: (title: string) => `¿Hiciste esto hoy? ${title}`,
     walkQ: '¿Hiciste tu caminata?',
     waterQ: 'Toma un vaso de agua',
@@ -579,6 +567,9 @@ export const esCO = {
     permissionTitle: 'Activa los avisos',
     permissionBody: 'Sin avisos, BUDDY no puede recordarte tus medicamentos a la hora.',
     permissionAction: 'Activar los avisos',
+    scheduleErrorTitle: 'Los avisos no quedaron listos',
+    scheduleErrorBody: 'Este teléfono no aceptó los recordatorios. Lo de hoy sigue aquí, en esta pantalla.',
+    scheduleErrorAction: 'Intentar de nuevo',
     doneBody: 'BUDDY te avisará cuando sea hora de lo siguiente.',
     thanks: '¡Gracias! Quedó anotado.',
     progress: (i: number, n: number) => `Pregunta ${i} de ${n}`,
@@ -628,6 +619,8 @@ export const esCO = {
     empty: 'Nada nuevo por ahora',
     emptyBody: 'Cuando BUDDY vea algo que valga la pena contarte, aparecerá aquí.',
     severity: { info: 'Información', attention: 'Atención', alarm: 'Señal de alarma' } as Record<string, string>,
+    /** Nombre de cada escalón al configurar los umbrales: dice qué pasa al llegar a esos días. */
+    thresholdLevels: { first: 'Primer aviso', strong: 'Aviso reforzado', alarm: 'Señal de alarma', consult: 'Sugerir hablar con su médico' },
     help: 'Pidió ayuda',
     actions: {
       call: 'Llamar',
@@ -911,7 +904,7 @@ export const esCO = {
     watchSoon: 'Pronto: reloj y datos de salud del reloj.',
     escalation: {
       title: 'Aviso escalonado de cada toma',
-      body: (name: string) => `A la hora, BUDDY le avisa a ${name}. Si no responde, le avisa otra vez y, si sigue sin responder, la toma queda "sin confirmar" y te llega una alerta para llamar.`,
+      body: (name: string) => `A la hora, BUDDY le avisa a ${name}. Si no responde, le avisa otra vez y, si sigue sin responder, la toma queda "sin confirmar" y aparece una alerta en BUDDY para que llames.`,
       remind: 'Segundo aviso, después de la hora',
       unconfirmed: '"Sin confirmar" y alerta para ti, después de la hora',
       minutes: (n: number) => `${n} min`,
@@ -929,8 +922,8 @@ export const esCO = {
     notificationsSoon: 'Los recordatorios locales se configuran en Ajustes > Notificaciones. Los avisos a otro celular (push) llegarán con la versión instalable.',
     healthPerm: 'Datos de salud del reloj',
     export: 'Exportar mis datos',
-    exportBody: 'Copia un archivo JSON con todos tus datos.',
-    exported: 'Datos copiados al portapapeles',
+    exportBody: 'Comparte un archivo JSON con todos tus datos; tú eliges a dónde va.',
+    exported: 'Datos exportados',
     deleteData: 'Eliminar todos mis datos',
     deleteDataBody: 'Borra personas, medicamentos y registros, pero conserva tu cuenta.',
     demo: 'Modo demostración',
@@ -1051,6 +1044,21 @@ export const esCO = {
     whichMed: '¿Qué medicamento quieres consultar?',
     whichMeal: '¿Qué comida quieres programar?',
     mealOptions: ['Desayuno', 'Almuerzo', 'Cena', 'Merienda'],
+    /** V5: preguntas sugeridas tras cada respuesta y al no entender. Se responden SOLO con lo registrado. */
+    ask: {
+      day: '¿Cómo está hoy?',
+      next: '¿Qué le toca ahora?',
+      sleep: '¿Cómo durmió?',
+      medication: '¿Se tomó todo hoy?',
+      stock: '¿Cuántas pastillas le quedan?',
+      water: '¿Cuánta agua lleva hoy?',
+      tookMed: (m: string) => `¿Se tomó ${m} hoy?`,
+      stockOf: (m: string) => `¿Cuántas pastillas de ${m} le quedan?`,
+    },
+    /** Tarjeta "Hoy" del chat vacío: el resumen real del día (o "Aún no hay registros de hoy."). */
+    todayTitle: 'Hoy',
+    askTitle: 'Pregúntame',
+    greeting: (h: number) => (h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'),
   },
   // Ubicación (V2.4, Hito 6). Solo con consentimiento del adulto mayor y en primer plano.
   location: {
@@ -1286,7 +1294,7 @@ export const esCO = {
         'Los datos de salud son sensibles (Ley 1581 de 2012 en Colombia). Hoy BUDDY los guarda solo en este teléfono, separados por cuenta.',
         'No se envían a ningún servidor propio ni a servicios de inteligencia artificial. Cuando se conecte el servidor se pedirá tu consentimiento y se explicará dónde se guardan.',
         'Para mostrar información general de un medicamento, BUDDY consulta servicios públicos de la Biblioteca Nacional de Medicina de EE. UU. (RxNorm y MedlinePlus) enviando SOLO el nombre o el código del medicamento, nunca datos de la persona ni de su perfil.',
-        'Puedes exportar o eliminar tus datos en Ajustes > Legal y permisos, y eliminar tu cuenta en Ajustes > Cuenta.',
+        'Puedes exportar o eliminar tus datos en Ajustes > Privacidad y legal, y eliminar tu cuenta en Ajustes > Cuenta.',
         'Las fotos de envases se guardan en la memoria de la app y se borran al eliminar el medicamento o la cuenta.',
       ],
     },

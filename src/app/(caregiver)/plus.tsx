@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeIn, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -33,7 +33,12 @@ const P = strings.plus;
  * un botón fijo con el plan y su precio. No cobra: en desarrollo activa un plan de prueba; con RevenueCat configurado
  * compra por la tienda; sin él lo dice.
  */
-export default function BuddyPlus() {
+/** V1 sin planes de pago: la ruta lleva al inicio (`FEATURES.paidPlans`). */
+export default function PlusRoute() {
+  return FEATURES.paidPlans ? <BuddyPlus /> : <Redirect href="/" />;
+}
+
+function BuddyPlus() {
   const router = useRouter();
   const t = useTheme();
   const s = useStyles();
@@ -202,8 +207,11 @@ function PlanCard({ id, period, selected, current, onSelect }: { id: PaidPlanId;
   }, [selected, reduce, lift]);
   const lifted = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.015 * lift.value }, { translateY: -4 * lift.value }] }));
   const tile = t.tiles[plan.domain];
+  const dom = t.domains[plan.domain];
   const body = (
     <View style={[s.card, selected && s.cardOn, recommended && s.cardRecommended]}>
+      {/* V5: cada plan se reconoce por su color: una franja con su tinte que se funde con la tarjeta. */}
+      {t.hc ? null : <LinearGradient pointerEvents="none" colors={[dom.gradient[1], t.c.surface]} style={s.cardBand} />}
       {recommended && !t.hc ? <Shine /> : null}
       <View style={s.cardHead}>
         <IconTile icon={plan.icon} domain={plan.domain} size={44} />
@@ -234,7 +242,7 @@ function PlanCard({ id, period, selected, current, onSelect }: { id: PaidPlanId;
           </AppText>
         ) : (
           <>
-            <CountUp value={price} format={formatCOP} variant="heroL" />
+            <CountUp value={price} format={formatCOP} variant="heroL" color={t.hc ? undefined : dom.muted} />
             <AppText variant="secondaryStrong" color={t.c.muted}>
               {period === 'monthly' ? P.perMonth : P.perYear}
             </AppText>
@@ -253,7 +261,7 @@ function PlanCard({ id, period, selected, current, onSelect }: { id: PaidPlanId;
           </View>
         ))}
       </View>
-      <Button label={selected ? P.chosen(plan.name) : P.choosePlan(plan.name)} icon={selected ? 'check' : undefined} variant={selected ? 'primary' : 'secondary'} onPress={onSelect} />
+      <Button label={selected ? P.chosen(plan.name) : P.choosePlan(plan.name)} icon={selected ? 'check' : undefined} variant={selected ? 'solid' : 'tonal'} tone={dom.tone} onPress={onSelect} />
     </View>
   );
   return (
@@ -350,19 +358,21 @@ const useStyles = makeStyles((t) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: t.c.bg },
     flex: { flex: 1, minWidth: 0 },
-    header: { paddingHorizontal: spacing.lg, paddingBottom: 72, overflow: 'hidden' },
-    lavenderGlow: { position: 'absolute', right: -80, top: -40, width: 260, height: 260, borderRadius: 130, backgroundColor: '#A99DFF', opacity: 0.18 },
+    // Base redondeada: la fila de período que sube sobre el degradado se lee como tarjeta, no como un corte (V5).
+    header: { paddingHorizontal: spacing.lg, paddingBottom: 72, overflow: 'hidden', borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
+    lavenderGlow: { position: 'absolute', right: -80, top: -40, width: 260, height: 260, borderRadius: 130, backgroundColor: '#A99DFF', opacity: t.dark ? 0.12 : 0.18 },
     back: { width: touch.min, height: touch.min, borderRadius: touch.min / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.hc ? t.c.bg : 'rgba(255,255,255,0.14)', ...(t.hc ? t.hairline : {}) },
     heroRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.md, marginTop: spacing.lg },
     heroBody: { marginTop: spacing.xs },
     content: { marginTop: -48, paddingHorizontal: spacing.lg, gap: spacing.section },
-    periodRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.xs, borderRadius: radius.cardLg, backgroundColor: t.c.surface, ...t.shadow.elevated, ...(t.hc ? t.hairline : {}) },
+    periodRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.xs, borderRadius: radius.cardLg, backgroundColor: t.c.surface, ...t.shadow.elevated, ...t.hairline },
     saveTag: { paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: t.hc ? t.c.bg : t.c.successPale, maxWidth: 140, ...(t.hc ? t.hairline : {}) },
     cards: { gap: spacing.md },
     cardShell: { borderRadius: radius.cardLg },
     cardPress: { borderRadius: radius.cardLg, overflow: 'hidden' },
     ring: { padding: 2, borderRadius: radius.cardLg },
     card: { gap: spacing.md, padding: spacing.lg, borderRadius: radius.cardLg, backgroundColor: t.c.surface, borderWidth: 1, borderColor: t.hc ? t.c.text : t.c.border, overflow: 'hidden' },
+    cardBand: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
     cardRecommended: { borderWidth: 0, borderRadius: radius.cardLg - 2 },
     cardOn: { borderColor: t.hc ? t.c.text : t.c.accent, borderWidth: 2 },
     cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

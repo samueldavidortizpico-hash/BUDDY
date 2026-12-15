@@ -6,7 +6,9 @@
  * Migración sin pérdida: lee el original en claro → guarda una copia de respaldo → cifra → verifica descifrando → solo
  * entonces borra el original. La copia se borra en la siguiente apertura exitosa. Si algo falla, sigue leyendo y
  * escribiendo el original (reversión). Si la clave se perdió o los datos fueron alterados, no finge que no hay datos:
- * queda bloqueado para escritura (no sobrescribe nada) y avisa con `health()`. Nada de esto escribe en la consola.
+ * queda bloqueado para escritura (no sobrescribe nada) y la lectura falla con su causa (`StorageOpenError`), que la
+ * portada de arranque explica. Con la clave perdida, `setAside` aparta el archivo cifrado SIN borrarlo para empezar de
+ * nuevo. En la consola solo sale el tipo de fallo, y solo en desarrollo (`diagnoseOpen`).
  */
 import { AESEncryptionKey, AESSealedData, aesDecryptAsync, aesEncryptAsync } from 'expo-crypto';
 
@@ -22,28 +24,68 @@ export interface KeyStore {
 }
 
 export interface TextStorage {
+  getAllKeys(): Promise<readonly string[]>;
   getItem(name: string): Promise<string | null>;
   setItem(name: string, value: string): Promise<void>;
   removeItem(name: string): Promise<void>;
 }
 
-export type StorageHealth = 'ok' | 'fallback' | 'key_lost' | 'tampered';
+/**
+ * Por qué no se pudo abrir la base. `key_lost`: el archivo está, su clave ya no (reintentar no sirve). `tampered`: la
+ * clave está, pero el archivo no se descifra. `unavailable`: el teléfono no dejó leer la clave o el archivo ahora mismo.
+ */
+export type OpenFailure = 'key_lost' | 'tampered' | 'unavailable';
+export type StorageHealth = 'ok' | 'fallback' | OpenFailure;
 
-export class KeyMissingError extends Error {}
+export class StorageOpenError extends Error {
+  kind: OpenFailure;
+  constructor(kind: OpenFailure) {
+    super(kind);
+    this.kind = kind;
+  }
+}
+
+export class KeyMissingError extends StorageOpenError {
+  constructor() {
+    super('key_lost');
+  }
+}
+
+/**
+ * TEMPORAL (2026-12-12): diagnóstico del arranque en el iPhone. Solo en desarrollo y solo el tipo de fallo: nunca datos,
+ * nombres ni la clave. Quitar cuando el caso de Expo Go quede confirmado.
+ */
+export function diagnoseOpen(kind: StorageHealth | 'slow') {
+  if (__DEV__) console.log(`[BUDDY] La base local no abrió bien: ${kind}`);
+}
 
 /** AES-256-GCM de expo-crypto; el nombre de la base va como dato asociado (no se puede cambiar un archivo por otro). */
 export function createAesCipher(keys: KeyStore, keyName = 'buddy.db.key', aad = 'buddy.db'): Cipher {
-  let cached: AESEncryptionKey | null = null;
+  let cached: Promise<AESEncryptionKey> | null = null;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  const key = async (create: boolean) => {
-    if (cached) return cached;
-    const saved = await keys.get(keyName);
-    if (saved) return (cached = (await AESEncryptionKey.import(saved, 'base64')) as AESEncryptionKey);
+  const load = async (create: boolean): Promise<AESEncryptionKey> => {
+    let saved: AESEncryptionKey | null;
+    try {
+      const text = await keys.get(keyName);
+      saved = text ? ((await AESEncryptionKey.import(text, 'base64')) as AESEncryptionKey) : null;
+    } catch {
+      // El llavero no respondió (p. ej. teléfono bloqueado): la clave no está perdida, se puede reintentar.
+      throw new StorageOpenError('unavailable');
+    }
+    if (saved) return saved;
     if (!create) throw new KeyMissingError();
     const fresh = (await AESEncryptionKey.generate(256)) as AESEncryptionKey;
     await keys.set(keyName, await fresh.encoded('base64'));
-    return (cached = fresh);
+    return fresh;
+  };
+  // Se comparte la promesa, no el resultado: dos escrituras seguidas en un teléfono nuevo no pueden crear dos claves.
+  const key = (create: boolean) => {
+    if (!cached) {
+      cached = load(create);
+      cached.catch(() => (cached = null));
+    }
+    return cached;
   };
   return {
     async encrypt(plain, create = false) {
@@ -51,8 +93,13 @@ export function createAesCipher(keys: KeyStore, keyName = 'buddy.db.key', aad = 
       return sealed.combined('base64');
     },
     async decrypt(sealed) {
-      const bytes = await aesDecryptAsync(AESSealedData.fromCombined(sealed), await key(false), { additionalData: enc.encode(aad) });
-      return dec.decode(bytes as Uint8Array);
+      const k = await key(false);
+      try {
+        const bytes = await aesDecryptAsync(AESSealedData.fromCombined(sealed), k, { additionalData: enc.encode(aad) });
+        return dec.decode(bytes as Uint8Array);
+      } catch {
+        throw new StorageOpenError('tampered');
+      }
     },
   };
 }
@@ -62,6 +109,7 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
   let state: StorageHealth = 'ok';
   const ENC = (n: string) => `${n}.enc`;
   const BAK = (n: string) => `${n}.bak`;
+  const ASIDE = (n: string) => `${n}.apartado.`;
 
   async function migrate(name: string, plain: string): Promise<string> {
     try {
@@ -92,24 +140,61 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
           state = 'ok';
           return value;
         } catch (e) {
-          // Cifrado a medias (se interrumpió al escribirlo): se rehace desde el original.
-          if (plain !== null) return migrate(name, plain);
-          state = e instanceof KeyMissingError ? 'key_lost' : 'tampered';
-          // Sin escribir nada: se muestra el respaldo si lo hay; si no, se informa el error (nunca "no hay datos").
-          if (backup !== null) return backup;
-          throw e;
+          const kind = e instanceof StorageOpenError ? e.kind : 'tampered';
+          // Cifrado a medias (se interrumpió al escribirlo): se rehace desde el original. Si solo falló el llavero, no:
+          // la migración también fallaría y borraría el cifrado.
+          if (plain !== null && kind !== 'unavailable') return migrate(name, plain);
+          state = kind;
+          // Sin escribir nada, se informa la causa (nunca "no hay datos"). Tampoco se abre con el respaldo: la escritura
+          // está bloqueada y las tomas confirmadas se perderían sin aviso.
+          throw new StorageOpenError(kind);
         }
       }
       if (plain !== null) return migrate(name, plain);
       return null;
     },
     async setItem(name: string, value: string): Promise<void> {
-      if (state === 'key_lost' || state === 'tampered') return; // bloqueado: no sobrescribir datos que no se pudieron leer
       if (state === 'fallback') return base.setItem(name, value);
+      if (state !== 'ok') return; // bloqueado: no sobrescribir datos que no se pudieron leer
       await base.setItem(ENC(name), await cipher.encrypt(value, true));
     },
     async removeItem(name: string): Promise<void> {
       await Promise.all([base.removeItem(name), base.removeItem(ENC(name)), base.removeItem(BAK(name))]);
+    },
+    /**
+     * Clave perdida: aparta lo guardado sin borrarlo, para empezar de nuevo. Copia → comprueba la copia → solo entonces
+     * quita el original. Vuelve a probar la clave antes: si reapareció, no aparta nada y devuelve `false`.
+     */
+    async setAside(name: string, stamp = new Date().toISOString()): Promise<boolean> {
+      const sealed = await base.getItem(ENC(name));
+      if (sealed === null || state !== 'key_lost') return false;
+      try {
+        await cipher.decrypt(sealed);
+        state = 'ok';
+        return false;
+      } catch (e) {
+        if (!(e instanceof KeyMissingError)) throw e;
+      }
+      const backup = await base.getItem(BAK(name));
+      const move = async (from: string, to: string, value: string) => {
+        await base.setItem(to, value);
+        if ((await base.getItem(to)) !== value) throw new StorageOpenError('unavailable');
+        return () => base.removeItem(from);
+      };
+      const done = [await move(ENC(name), `${ASIDE(name)}${stamp}.enc`, sealed)];
+      const backupKey = `${ASIDE(name)}${stamp}.bak`;
+      if (backup !== null) done.push(await move(BAK(name), backupKey, backup));
+      for (const removeOriginal of done) await removeOriginal();
+      state = 'ok';
+      // El respaldo estaba en claro: apartado queda cifrado con la clave nueva. Si falla, se conserva como estaba.
+      if (backup !== null) await cipher.encrypt(backup, true).then((v) => base.setItem(backupKey, v)).catch(() => undefined);
+      return true;
+    },
+    /** Borra lo apartado (eliminar la cuenta). Devuelve si había algo. */
+    async deleteAside(name: string): Promise<boolean> {
+      const keys = (await base.getAllKeys()).filter((k) => k.startsWith(ASIDE(name)));
+      for (const k of keys) await base.removeItem(k);
+      return keys.length > 0;
     },
   };
 }

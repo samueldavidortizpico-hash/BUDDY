@@ -4,12 +4,13 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-import { createEncryptedStorage, KeyMissingError, type Cipher, type TextStorage } from '../local/encrypted-storage';
+import { createEncryptedStorage, KeyMissingError, StorageOpenError, type Cipher, type TextStorage } from '../local/encrypted-storage';
 
 function memory(): TextStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
   return {
     data,
+    getAllKeys: async () => [...data.keys()],
     getItem: async (k) => data.get(k) ?? null,
     setItem: async (k, v) => void data.set(k, v),
     removeItem: async (k) => void data.delete(k),
@@ -80,19 +81,98 @@ it('migra datos existentes en claro: respaldo, cifra, verifica y solo entonces b
   expect(base.data.has('buddy.db.bak')).toBe(false);
 });
 
-it('clave perdida: no finge que no hay datos, muestra el respaldo y no escribe', async () => {
+it('clave perdida: no finge que no hay datos, dice la causa y no escribe', async () => {
   const base = memory();
   base.data.set('buddy.db', DATA);
   await createEncryptedStorage(base, gcm(new Map())).getItem('buddy.db');
   const lost = createEncryptedStorage(base, gcm(new Map()));
-  expect(await lost.getItem('buddy.db')).toBe(DATA);
+  const before = new Map(base.data);
+  // Tampoco se abre con el respaldo: como no se puede escribir, las tomas confirmadas se perderían sin aviso.
+  await expect(lost.getItem('buddy.db')).rejects.toMatchObject({ kind: 'key_lost' });
   expect(lost.health()).toBe('key_lost');
-  const before = base.data.get('buddy.db.enc');
   await lost.setItem('buddy.db', '{}');
-  expect(base.data.get('buddy.db.enc')).toBe(before);
-  // Sin respaldo, se informa el error en vez de devolver "vacío".
-  base.data.delete('buddy.db.bak');
-  await expect(createEncryptedStorage(base, gcm(new Map())).getItem('buddy.db')).rejects.toBeInstanceOf(KeyMissingError);
+  expect(base.data).toEqual(before);
+});
+
+it('el llavero no responde: es reintentable, no "clave perdida", y no toca nada aunque haya un original', async () => {
+  const base = memory();
+  const keys = new Map<string, Buffer>();
+  await createEncryptedStorage(base, gcm(keys)).setItem('buddy.db', DATA);
+  base.data.set('buddy.db', DATA); // migración interrumpida antes de borrar el original
+  const before = new Map(base.data);
+  let locked = true;
+  const real = gcm(keys);
+  const s = createEncryptedStorage(base, { ...real, decrypt: (v) => (locked ? Promise.reject(new StorageOpenError('unavailable')) : real.decrypt(v)) });
+  await expect(s.getItem('buddy.db')).rejects.toMatchObject({ kind: 'unavailable' });
+  expect(base.data).toEqual(before);
+  await expect(s.setAside('buddy.db')).resolves.toBe(false); // solo se aparta con la clave perdida
+  expect(base.data).toEqual(before);
+  locked = false;
+  expect(await s.getItem('buddy.db')).toBe(DATA);
+});
+
+describe('empezar de nuevo (setAside)', () => {
+  const lostDb = async () => {
+    const base = memory();
+    const keys = new Map<string, Buffer>();
+    await createEncryptedStorage(base, gcm(keys)).setItem('buddy.db', DATA);
+    return { base, keys, sealed: base.data.get('buddy.db.enc')! };
+  };
+
+  it('aparta el archivo idéntico, abre vacío y vuelve a guardar cifrado; la clave antigua todavía lo abre', async () => {
+    const { base, keys, sealed } = await lostDb();
+    const s = createEncryptedStorage(base, gcm(new Map()));
+    await expect(s.getItem('buddy.db')).rejects.toMatchObject({ kind: 'key_lost' });
+    expect(await s.setAside('buddy.db', 'T')).toBe(true);
+    expect([...base.data]).toEqual([['buddy.db.apartado.T.enc', sealed]]);
+    expect(await s.getItem('buddy.db')).toBeNull();
+    await s.setItem('buddy.db', '{"nuevo":1}');
+    expect(base.data.get('buddy.db.enc')).not.toContain('nuevo');
+    expect(await s.getItem('buddy.db')).toBe('{"nuevo":1}');
+    expect(await gcm(keys).decrypt(base.data.get('buddy.db.apartado.T.enc')!)).toBe(DATA);
+  });
+
+  it('si la clave reapareció, no aparta nada y abre los datos', async () => {
+    const { base, keys } = await lostDb();
+    const now = new Map<string, Buffer>();
+    const s = createEncryptedStorage(base, gcm(now));
+    await expect(s.getItem('buddy.db')).rejects.toBeTruthy();
+    now.set('k', keys.get('k')!);
+    expect(await s.setAside('buddy.db')).toBe(false);
+    expect(await s.getItem('buddy.db')).toBe(DATA);
+  });
+
+  it('si no hay espacio para la copia, el original queda intacto y sigue bloqueado', async () => {
+    const { base, sealed } = await lostDb();
+    const full: TextStorage = { ...base, setItem: async () => { throw new Error('[PRUEBA] sin espacio'); } };
+    const s = createEncryptedStorage(full, gcm(new Map()));
+    await expect(s.getItem('buddy.db')).rejects.toBeTruthy();
+    await expect(s.setAside('buddy.db')).rejects.toThrow('sin espacio');
+    expect([...base.data]).toEqual([['buddy.db.enc', sealed]]);
+    expect(s.health()).toBe('key_lost');
+  });
+
+  it('el respaldo en claro también se aparta, y queda cifrado', async () => {
+    const { base } = await lostDb();
+    base.data.set('buddy.db.bak', DATA);
+    const s = createEncryptedStorage(base, gcm(new Map()));
+    await expect(s.getItem('buddy.db')).rejects.toBeTruthy();
+    await s.setAside('buddy.db', 'T');
+    expect([...base.data.keys()].sort()).toEqual(['buddy.db.apartado.T.bak', 'buddy.db.apartado.T.enc']);
+    expect([...base.data.values()].join()).not.toContain('Losartán');
+  });
+
+  it('deleteAside borra solo lo apartado', async () => {
+    const { base } = await lostDb();
+    const s = createEncryptedStorage(base, gcm(new Map()));
+    expect(await s.deleteAside('buddy.db')).toBe(false);
+    await expect(s.getItem('buddy.db')).rejects.toBeTruthy();
+    await s.setAside('buddy.db');
+    await s.setItem('buddy.db', '{}');
+    base.data.set('buddy.session', 'x');
+    expect(await s.deleteAside('buddy.db')).toBe(true);
+    expect([...base.data.keys()].sort()).toEqual(['buddy.db.enc', 'buddy.session']);
+  });
 });
 
 it('interrupción a mitad de migración: al reabrir se recupera sin pérdida', async () => {

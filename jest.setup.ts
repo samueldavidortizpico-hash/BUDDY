@@ -24,6 +24,7 @@ jest.mock('expo-crypto', () => {
     CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
     CryptoEncoding: { HEX: 'hex' },
     randomUUID: () => nodeCrypto.randomUUID(),
+    getRandomValues: (a: Uint8Array) => nodeCrypto.webcrypto.getRandomValues(a),
     getRandomBytesAsync: async (n: number) => new Uint8Array(nodeCrypto.randomBytes(n)),
     digestStringAsync: async (_alg: string, data: string) => nodeCrypto.createHash('sha256').update(data).digest('hex'),
   };
@@ -33,6 +34,7 @@ jest.mock('expo-crypto', () => {
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
     getItemAsync: async (k: string) => store.get(k) ?? null,
     setItemAsync: async (k: string, v: string) => {
       store.set(k, v);
@@ -53,6 +55,7 @@ jest.mock('expo-notifications', () => {
     AndroidImportance: { HIGH: 4 },
     setNotificationHandler: jest.fn(),
     setNotificationChannelAsync: jest.fn(async () => null),
+    getExpoPushTokenAsync: jest.fn(async () => ({ type: 'expo', data: 'ExponentPushToken[PRUEBA]' })),
     getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
     requestPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
     cancelAllScheduledNotificationsAsync: jest.fn(async () => {
@@ -63,6 +66,9 @@ jest.mock('expo-notifications', () => {
       for (let i = scheduled.length - 1; i >= 0; i--) if (scheduled[i].identifier === id) scheduled.splice(i, 1);
     }),
     scheduleNotificationAsync: jest.fn(async (req: { identifier?: string; content: unknown; trigger: unknown }) => {
+      // Como en los dos sistemas: repetir el identificador reemplaza el aviso.
+      const same = req.identifier === undefined ? -1 : scheduled.findIndex((n) => n.identifier === req.identifier);
+      if (same >= 0) scheduled.splice(same, 1);
       scheduled.push(req);
       return req.identifier ?? String(scheduled.length);
     }),
@@ -86,3 +92,8 @@ jest.mock('react-native-maps', () => {
   const MapView = (p: object) => require('react').createElement(View, { ...p, testID: 'map' });
   return { __esModule: true, default: MapView, Marker: () => null, Circle: () => null };
 });
+
+// waitFor y findBy* esperan 1 s por defecto. Comprobar una contraseña calcula scrypt de verdad (16 MiB, en JS) y con la CPU
+// ocupada por otra tarea tarda más: la prueba fallaba sin que hubiera un error (2026-12-12, pin-render). El límite real es
+// testTimeout (60 s). Se usa `pure` para no registrar aquí la limpieza automática, que es de cada archivo de prueba.
+require('@testing-library/react-native/pure').configure({ asyncUtilTimeout: 30_000 });
