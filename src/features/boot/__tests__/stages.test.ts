@@ -12,6 +12,11 @@ describe('arranque por etapas reales', () => {
   });
   it(`avisa si tarda más de ${SLOW_MS / 1000} s y ofrece reintentar a los ${FAIL_MS / 1000} s`, () => {
     expect(bootView(none, SLOW_MS)).toMatchObject({ kind: 'loading', slow: true });
-    expect(bootView(none, FAIL_MS)).toEqual({ kind: 'failed' });
+    expect(bootView(none, FAIL_MS)).toEqual({ kind: 'failed', reason: 'slow' });
+  });
+  it('si se conoce la causa, la dice al instante; con la base ya abierta, una causa vieja no cuenta', () => {
+    expect(bootView({ ...none, appearance: true }, 0, 'key_lost')).toEqual({ kind: 'failed', reason: 'key_lost' });
+    expect(bootView(none, FAIL_MS, 'tampered')).toEqual({ kind: 'failed', reason: 'tampered' });
+    expect(bootView({ ...none, data: true }, 0, 'key_lost')).toMatchObject({ kind: 'loading' });
   });
 });

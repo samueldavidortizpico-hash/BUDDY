@@ -1,6 +1,6 @@
 /**
  * SyncEngine: refleja los cambios entre el celular del administrador y el del adulto mayor a través del servidor.
- * **DESACTIVADO** (`SYNC_ENABLED = false`) hasta conectar Supabase (Fase 2). Hoy solo existen las reglas y el contrato,
+ * **DESACTIVADO** (`SYNC_ENABLED = false`) hasta que el servidor tenga los datos de cuidado. Hoy solo existen las reglas y el contrato,
  * probados con un transporte en memoria; nada sale del teléfono.
  *
  * Reglas de conflicto:

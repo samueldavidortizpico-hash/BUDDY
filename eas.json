@@ -2,14 +2,29 @@
   "cli": { "appVersionSource": "remote" },
   "build": {
     "development": {
+      "environment": "development",
       "developmentClient": true,
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
     "preview": {
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_BUILD_PROFILE": "preview",
+        "EXPO_PUBLIC_BACKEND": "aws",
+        "EXPO_PUBLIC_AWS_REGION": "us-east-2",
+        "EXPO_PUBLIC_API_BASE_URL": "https://qyvc1vzhmi.execute-api.us-east-2.amazonaws.com",
+        "EXPO_PUBLIC_COGNITO_USER_POOL_ID": "us-east-2_seBmtRR9M",
+        "EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID": "34s7klo8s44oh61ji5s5kudbe",
+        "EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID": "6n8me5ekg4cbttih5i749tqsa7"
+      },
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
-    "production": { "autoIncrement": true }
+    "production": {
+      "environment": "production",
+      "env": { "EXPO_PUBLIC_BUILD_PROFILE": "production" },
+      "autoIncrement": true
+    }
   }
 }

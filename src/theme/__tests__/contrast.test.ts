@@ -4,6 +4,7 @@
  */
 import { themes, type Theme } from '..';
 import { contrast } from '../contrast';
+import { SLIDES } from '@/features/onboarding/hero';
 
 const solid = (hex: string) => /^#[0-9a-f]{6}$/i.test(hex);
 
@@ -65,5 +66,12 @@ describe.each(['light', 'dark'] as const)('V4 %s', (name) => {
   it.each(Object.entries(t.status))('estado %s: texto ≥ 4,5:1', (_k, st) => {
     expect(contrast(st.text, st.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(st.muted, st.bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// Auditoría 2026-12-11 (C1): el texto blanco del onboarding va sobre las paradas media y profunda de cada paso.
+describe('onboarding: texto blanco sobre el degradado', () => {
+  it.each(SLIDES.flatMap((sl, i) => sl.colors.slice(1).map((stop) => [i, stop] as const)))('paso %i, parada %s ≥ 4,5:1', (_i, stop) => {
+    expect(contrast('#FFFFFF', stop)).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -22,6 +22,8 @@ jest.mock('expo-router', () => ({
   usePathname: () => '/summary',
   Redirect: () => null,
 }));
+// Los planes de pago están apagados en la V1 (FEATURES.paidPlans); estas pruebas cubren el código que se conserva.
+jest.mock('@/config/features', () => ({ FEATURES: { ...jest.requireActual('@/config/features').FEATURES, paidPlans: true } }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
 let elderId: string;

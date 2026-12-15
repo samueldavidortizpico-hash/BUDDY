@@ -66,4 +66,4 @@ Hasta que el dueño decida, la app usa la opción marcada como "por ahora".
 | Respaldo cuando la app no basta | Llamada automática / WhatsApp / ninguno | Ninguno automático: "Llamar a [nombre]" desde el celular del hijo |
 | Posicionamiento | Tranquilidad familiar / salud y adherencia / seguridad | Tranquilidad y aviso temprano |
 | Nivel de control del hijo | Solo ver / ver y configurar / configurar con permiso del adulto mayor | Ver y configurar; ubicación solo con consentimiento del adulto mayor |
-| Backend | Supabase / AWS | Por decidir; nada conectado en V3.0 |
+| Backend | Supabase / AWS | **Decidido: AWS** (repo `buddy-backend`, contrato en `docs/backend/`). Entorno de desarrollo desplegado; la app ya tiene el cliente y las pantallas siguen en modo local |

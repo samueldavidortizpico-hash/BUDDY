@@ -96,6 +96,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const [help, setHelp] = useState(false);
   const thanksTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = toISODate(now);
+  // R1: los avisos DATE son instantes absolutos; si cambia la zona horaria (un viaje) hay que reprogramarlos.
+  const tzOffset = now.getTimezoneOffset();
 
   useEffect(() => () => {
     if (thanksTimer.current) clearTimeout(thanksTimer.current);
@@ -112,6 +114,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
 
   // NotificationScheduler: este teléfono programa sus avisos locales con los datos del perfil y los reprograma cuando
   // cambian (applyPlan no hace nada si el plan es el mismo). La vista previa del administrador no programa nada.
+  // Reintento a mano cuando el celular rechazó el plan (R4): vuelve a correr el efecto de abajo.
+  const [planRetry, setPlanRetry] = useState(0);
   const lowStock = useMemo(() => meds.filter((m) => ['low', 'out'].includes(estimateStock(m, today).level)), [meds, today]);
   useEffect(() => {
     if (preview || !elder) return;
@@ -138,8 +142,9 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         // Señal de vida con el permiso leído en este celular (detección de silencio).
         beat(elder.id, 'permissions', r.state);
       })
-      .catch(() => undefined);
-  }, [preview, elder, meds, water, meals, appointments, reminders, lowStock, doses, today]);
+      // R4: si el sistema rechaza el plan, no se finge que los avisos quedaron entregados (el hijo lo ve en el Inicio).
+      .catch(() => notifyLog.record(elder.id, 'error', []));
+  }, [preview, elder, meds, water, meals, appointments, reminders, lowStock, doses, today, tzOffset, planRetry]);
 
   const items = useMemo(() => dayDoses(meds, doses, today, now, escalationOf(elder?.screen).unconfirmedAfterMin), [meds, doses, today, now, elder?.screen]);
   const { now: item, later } = elderNow({
@@ -165,6 +170,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const primary = contacts.find((c) => c.primary) ?? contacts[0];
   const permissionState = useDb((x) => (x.drafts[userId]?.[notifyLog.key(elderId)] as { state?: string } | undefined)?.state);
   const needsPermission = permissionState === 'denied' || permissionState === 'undetermined';
+  const planFailed = !preview && permissionState === 'error';
+  const retryPlan = () => setPlanRetry((n) => n + 1);
   const question = questionText(item);
 
   // Voz: lee la pregunta si el familiar la activó; el robot "habla" mientras suena.
@@ -258,6 +265,12 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         </View>
       ) : null}
 
+      {planFailed && item.kind !== 'done' ? (
+        <View style={[s.failBanner, t.hairline]}>
+          <ScheduleError onRetry={retryPlan} />
+        </View>
+      ) : null}
+
       <Appear key={JSON.stringify(item).slice(0, 80)} style={preview ? s.noTouch : undefined}>
         <View style={[s.card, { minHeight: Math.max(400, height * 0.56) }, t.hc ? t.hairline : t.shadow.hero]} accessibilityLabel={E.now}>
           {t.hc ? null : <LinearGradient colors={[d.gradient[0], d.gradient[1]]} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} style={[StyleSheet.absoluteFill, s.round]} />}
@@ -265,6 +278,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
           <View style={s.cardBody}>
             {item.kind === 'done' && !preview && needsPermission ? (
               <PermissionState onPress={() => router.push('/elder/permissions' as never)} />
+            ) : item.kind === 'done' && planFailed ? (
+              <ScheduleError onRetry={retryPlan} />
             ) : (
               <ItemView item={item} caregiver={caregiver} onThanks={thanks} onSeen={markSeen} maxSnoozes={elder.screen.maxSnoozes} elderId={elder.id} preview={preview} />
             )}
@@ -544,6 +559,20 @@ function PermissionState({ onPress }: { onPress: () => void }) {
   );
 }
 
+/** R4: el celular no aceptó los avisos. Lo dice con calma, sin alarma, y deja reintentar; lo de hoy sigue en pantalla. */
+function ScheduleError({ onRetry }: { onRetry: () => void }) {
+  const t = useTheme();
+  const s = useStyles();
+  const d = t.domains.followUp;
+  return (
+    <View style={s.itemBody} accessibilityLiveRegion="polite">
+      <AppText variant="h2" color={d.text} align="center" accessibilityRole="header">{E.scheduleErrorTitle}</AppText>
+      <AppText variant="body" color={d.muted} align="center">{E.scheduleErrorBody}</AppText>
+      <Button label={E.scheduleErrorAction} icon="bell" size="elder" onPress={onRetry} />
+    </View>
+  );
+}
+
 function FaceButton({ kind, onPress, disabled }: { kind: Answer3; onPress: () => void; disabled: boolean }) {
   const t = useTheme();
   const s = useStyles();
@@ -565,6 +594,7 @@ const useStyles = makeStyles((t) =>
     tabular: { fontVariant: ['tabular-nums'] },
     round: { borderRadius: radius.hero },
     top: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingTop: spacing.sm, marginBottom: spacing.md },
+    failBanner: { padding: spacing.md, borderRadius: radius.card, backgroundColor: t.c.surface, marginBottom: spacing.md },
     locationChip: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', minHeight: 32, paddingHorizontal: spacing.sm, borderRadius: radius.pill, backgroundColor: t.c.surface, marginBottom: spacing.md },
     card: { borderRadius: radius.hero, padding: spacing.lg, paddingTop: spacing.xl, backgroundColor: t.c.surface, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
     cardBody: { minWidth: 0, width: '100%', gap: spacing.sm },

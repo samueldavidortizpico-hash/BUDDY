@@ -54,3 +54,8 @@ jobs:
       - name: Pruebas (Jest)
         if: ${{ !cancelled() }}
         run: npm test -- --ci --runInBand
+
+      # Empaqueta en producción con el interruptor de desarrollo puesto: la base sin cifrar no puede estar en el paquete.
+      - name: Cifrado en producción
+        if: ${{ !cancelled() }}
+        run: npm run check:encryption

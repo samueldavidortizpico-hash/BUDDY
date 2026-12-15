@@ -2,6 +2,9 @@
 
 Estado al 2026-10-20 (Expo SDK 57, `expo-notifications ~57.0.23`). V3.0 agrega el **aviso escalonado**.
 
+> Los avisos de las tomas **del servidor** (`src/reminders`) son aparte: qué hacen y cómo probarlos, en
+> `docs/PRUEBAS_AVISOS_TOMAS.md`. Lo de abajo es el plan local de la app.
+
 ## Qué hay hoy
 - **Planificador puro** `src/domain/notifications.ts` (`planNotifications`): con los datos del perfil decide qué avisos programar. Probado en `src/domain/__tests__/notifications.test.ts`.
   - Medicamentos (V3.0, aviso escalonado): **por toma y por fecha**, dos avisos: a la hora T ("Hora de tu medicamento") y a T+10 si no respondió ("¿Ya tomaste tu medicamento?"). Margen configurable en Ajustes > Mis avisos. Ventana de 8 días (cubre siempre el mismo día de la semana siguiente), hasta 44 avisos de medicamentos; el primer día nunca queda sin avisos. Nunca antes del inicio ni después del fin del tratamiento. Al final de lo programado queda un aviso "Abre BUDDY" para no dejar de avisar en silencio si nadie abre la app.

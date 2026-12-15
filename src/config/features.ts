@@ -8,16 +8,33 @@
  *   contraindicaciones por condición (nivel 3) no existen hasta la Fase 7.
  * - `foodAnalysis`: evaluador de etiquetas nutricionales (nutrición, Futuro).
  * - `watch`: reloj y datos de salud del reloj (Futuro).
- * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore. Encendida solo en
- *   desarrollo hasta probarla en dispositivo (docs/ALMACENAMIENTO_SEGURO.md); apagada en producción y en Jest.
+ * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore
+ *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
+ *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
+ *   pérdida, y con `android.allowBackup: false` la copia de Google ya no separa los datos de su clave.
+ *   Solo en desarrollo, EXPO_PUBLIC_PLAIN_DEV_DB=1 abre OTRA base sin cifrar (`buddy.db.dev`) para datos [PRUEBA]. En un
+ *   build de producción no tiene efecto: `__DEV__` es falso y ese código ni siquiera entra en el paquete
+ *   (`npm run check:encryption`).
+ * - `paidPlans`: planes de pago y pantalla de compra. APAGADA en la V1 (decisión 2026-12-11): todo incluido y gratis,
+ *   sin planes a la vista. El código de planes y RevenueCat se conserva para encenderla después.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
+ * - `displacedDevice`: si los avisos del adulto mayor pasaron a otro celular (`activeDevice` en `GET /me`, contrato 0.9.0),
+ *   este los cancela y muestra "Los recordatorios suenan en otro celular". Apagada, suenan los dos.
  * Zonas seguras e IA conversacional real no tienen código todavía.
  */
 export const FEATURES = {
   level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
   foodAnalysis: false,
   watch: false,
-  encryptedStorage: __DEV__ && process.env.NODE_ENV !== 'test',
+  paidPlans: false,
+  displacedDevice: true,
+  encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
 };
+
+/** Regla del cifrado: fuera de desarrollo, siempre. En desarrollo, también por defecto. */
+export function encryptsStorage(env: { dev: boolean; test: boolean; plainDevDb: string | undefined }): boolean {
+  if (!env.dev) return true;
+  return !env.test && env.plainDevDb !== '1';
+}

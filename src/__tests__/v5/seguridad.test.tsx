@@ -13,9 +13,6 @@ import { createLocalAuthProvider, hashSecret, newSalt } from '@/infrastructure/l
 import { secureStorage } from '@/infrastructure/secure-storage';
 import { db, useDb } from '@/infrastructure/local/db';
 import { applyPlan } from '@/infrastructure/notifications';
-import { createSupabaseAuthProvider, toUser } from '@/infrastructure/supabase/auth';
-import { getSupabase } from '@/infrastructure/supabase/client';
-import { PAGE, syncAccount } from '@/infrastructure/supabase/sync';
 import { elderActions, routineActions } from '@/state/actions';
 import { alertActions, doseActions, elderAnswers, medicationActions } from '@/state/care';
 import { useRecord, useRecords } from '@/state/data';
@@ -24,7 +21,6 @@ import { locationActions } from '@/state/location';
 import { sessionActions, useSession } from '@/state/session';
 import { handPhoneTo, seedMedication, seedRenderData, testUser } from '@/testing/render-fixtures';
 
-jest.mock('@/infrastructure/supabase/client', () => ({ supabaseConfigured: true, getSupabase: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
 const B = { id: 'audit-B', email: 'b@example.test', name: 'B [PRUEBA]', createdAt: '', role: 'caregiver' as const };
@@ -259,85 +255,6 @@ describe('SEC-07 · cerrar sesión no deja avisos del usuario anterior', () => {
   });
 });
 
-describe('FUN-02 y FUN-03 · sincronización', () => {
-  type Row = Record<string, unknown>;
-  /** Cliente remoto simulado: registra lo que se sube y se borra, y sirve páginas por tabla. */
-  function remote(opts: { onUpsert?: (table: string) => void; pages?: Record<string, Row[][]> } = {}) {
-    const upserts: Record<string, Row[]> = {};
-    const deletes: Record<string, string[]> = {};
-    const calls: Record<string, number> = {};
-    const client = {
-      from: (table: string) => {
-        const select = { eq: () => select, gt: () => select, order: () => select, range: async () => {
-            const n = calls[table] ?? 0;
-            calls[table] = n + 1;
-            return { data: opts.pages?.[table]?.[n] ?? [], error: null };
-          },
-        };
-        const del = { eq: () => del, in: async (_col: string, ids: string[]) => ((deletes[table] = ids), { error: null }) };
-        return {
-          upsert: async (rows: Row[]) => {
-            upserts[table] = rows;
-            opts.onUpsert?.(table);
-            return { error: null };
-          },
-          select: () => select,
-          delete: () => del,
-        };
-      },
-    };
-    (getSupabase as jest.Mock).mockReturnValue(client);
-    return { upserts, deletes };
-  }
-
-  it('una edición hecha mientras subía se conserva y sigue pendiente', async () => {
-    const med = seedMedication(elderId);
-    remote({ onUpsert: (table) => table === 'medications' && db.update('medications', med.id, { name: 'Edición durante la subida' }) });
-    await syncAccount(testUser.id);
-    expect(stored(med.id)).toMatchObject({ name: 'Edición durante la subida', syncStatus: 'pending' });
-    const second = remote();
-    await syncAccount(testUser.id);
-    expect(second.upserts.medications).toHaveLength(1);
-    expect(stored(med.id)).toMatchObject({ name: 'Edición durante la subida', syncStatus: 'synced' });
-  });
-
-  it('lo purgado aquí (ubicación revocada) también se borra en el servidor', async () => {
-    const fix = db.insert('locations', { lat: 1, lng: 1, accuracy: null, at: '2026-11-10T10:00:00.000Z' }, { userId: testUser.id, elderId });
-    db.purge('locations', [fix.id]);
-    const r = remote();
-    await syncAccount(testUser.id);
-    expect(r.deletes.location_fixes).toEqual([fix.id]);
-    expect(db.pendingChanges(testUser.id).some((c) => c.entityId === fix.id)).toBe(false);
-  });
-
-  it('trae todas las páginas, no solo la primera', async () => {
-    const row = (i: number): Row => ({ id: `w-${i}`, owner_user_id: testUser.id, elder_id: elderId, created_by: testUser.id, created_at: '2026-11-10T08:00:00.000Z', updated_at: '2026-11-10T08:00:00.000Z', deleted_at: null, version: 1, date: '2026-11-10', at: '2026-11-10T08:00:00.000Z' });
-    remote({ pages: { water_entries: [Array.from({ length: PAGE }, (_, i) => row(i)), [row(PAGE)]] } });
-    await syncAccount(testUser.id);
-    expect(db.list('water', testUser.id, elderId)).toHaveLength(PAGE + 1);
-  });
-
-  it('dos sincronizaciones a la vez comparten una sola ejecución', async () => {
-    const r = remote();
-    seedMedication(elderId);
-    const [a, b] = await Promise.all([syncAccount(testUser.id), syncAccount(testUser.id)]);
-    expect(a).toBe(b);
-    expect(r.upserts.medications).toHaveLength(1);
-  });
-});
-
-describe('SEC-10 y FUN-04 · identidad remota', () => {
-  it('el rol y el vínculo no salen de metadatos que el usuario puede editar', () => {
-    const forged = toUser({ id: 'u1', created_at: '', user_metadata: { name: 'X', role: 'elder', owner_id: 'victima', elder_id: 'e1' } } as never);
-    expect(forged).toMatchObject({ role: 'caregiver', ownerId: null, elderId: null });
-    const real = toUser({ id: 'u2', created_at: '', app_metadata: { role: 'nurse', owner_id: 'admin', elder_id: 'e1' } });
-    expect(real).toMatchObject({ role: 'nurse', ownerId: 'admin', elderId: 'e1' });
-    // Un vínculo incompleto del servidor no da acceso a nadie más.
-    expect(toUser({ id: 'u3', created_at: '', app_metadata: { role: 'elder' } })).toMatchObject({ role: 'caregiver', ownerId: null });
-  });
-
-  it('registrarse sin sesión (correo por confirmar) no entra a la app', async () => {
-    (getSupabase as jest.Mock).mockReturnValue({ auth: { signUp: async () => ({ data: { user: { id: 'u1', created_at: '', email: 'nuevo@example.test' }, session: null }, error: null }) } });
-    await expect(createSupabaseAuthProvider().signUp({ name: 'Nueva [PRUEBA]', email: 'nuevo@example.test', password: 'Segura123!' })).rejects.toMatchObject({ code: 'confirm_email' });
-  });
-});
+// FUN-02/03 (sincronización) y SEC-10/FUN-04 (identidad remota) probaban el adaptador del servidor anterior, eliminado el
+// 2026-12-11 (auditoría S5). La regla de SEC-10 sigue en pie para Cognito: el rol y el vínculo salen de los claims que
+// escribe el servidor, nunca de atributos que el usuario pueda editar (docs/auditoria-app-v1.md §3.1).

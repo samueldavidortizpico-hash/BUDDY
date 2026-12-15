@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/states';
 import type { Period } from '@/domain/health';
 import { MetricBody, useHealth, type MetricKey } from '@/features/health/metrics';
 import { WaterToday } from '@/features/health/water-today';
+import { FEATURES } from '@/config/features';
 import { strings } from '@/i18n';
 import { spacing, type Domain } from '@/theme';
 import { makeStyles, useBigText, useTheme } from '@/theme/provider';
@@ -32,7 +33,9 @@ const CARDS: { key: MetricKey; title: string; icon: IconName; domain: Domain }[]
 export default function Health() {
   const router = useRouter();
   const t = useTheme();
-  const watch = useHasFeature('watch');
+  // El reloj es Futuro (FEATURES.watch): sin él, la tarjeta no abre una pantalla que redirige al inicio.
+  const watchPlan = useHasFeature('watch');
+  const watch = FEATURES.watch && watchPlan;
   // V4.3: Hoy es gratis (chequeo diario con la pregunta de sueño); semanas, meses y tendencias son de Plus.
   const history = useHasFeature('health_history');
   const s = useStyles();

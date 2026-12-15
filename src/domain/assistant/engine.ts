@@ -431,7 +431,7 @@ export const localAssistantEngine: AssistantEngine = {
   interpret: async (text, ctx) => interpretText(text, ctx),
 };
 
-/** Esqueleto Fase 6: llamará a una Edge Function de Supabase que use un LLM con TOOL_SCHEMAS. */
+/** Esqueleto Fase 6: llamará a una función del servidor que use un LLM con TOOL_SCHEMAS. */
 export const remoteAssistantEngine: AssistantEngine = {
   interpret: async () => {
     throw new Error('RemoteAssistantEngine no está configurado (Fase 6).');

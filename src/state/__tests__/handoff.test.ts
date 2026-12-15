@@ -44,7 +44,7 @@ it('rejects a concurrent attempt rather than sharing another PIN result', async 
 
 it('does not mutate a new handoff after asynchronous validation of an old one', async () => {
   let finish!: (hash: string) => void;
-  const hash = jest.spyOn(LocalAuth, 'hashSecret').mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const hash = jest.spyOn(LocalAuth, 'hashPassword').mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   try {
     const verification = handoffActions.unlock('1234');
     db.setHandoff({ userId: testUser.id, elderId, failedPins: 2, lockedUntil: null });
@@ -58,7 +58,7 @@ it('does not mutate a new handoff after asynchronous validation of an old one', 
 it('does not unlock after the session changes during hashing', async () => {
   let finish!: (hash: string) => void;
   const pinHash = db.list('accounts', testUser.id)[0].pinHash!;
-  const hash = jest.spyOn(LocalAuth, 'hashSecret').mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const hash = jest.spyOn(LocalAuth, 'hashPassword').mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   try {
     const verification = handoffActions.unlock('1234');
     useSession.setState({ status: 'signedOut', user: null });
@@ -75,4 +75,16 @@ it('does not store a clear-text PIN and rejects handoff without complete credent
   db.update('accounts', acc.id, { pinSalt: null });
   expect(handoffActions.hasPin()).toBe(false);
   expect(() => handoffActions.start(elderId)).toThrow('PIN válidos');
+});
+
+it('stores new PINs with scrypt and upgrades a legacy SHA-256 PIN after a correct entry (auditoría 2026-12-11, S4)', async () => {
+  const acc = db.list('accounts', testUser.id)[0];
+  expect(acc.pinKdf).toBe('scrypt');
+  const salt = await LocalAuth.newSalt();
+  db.update('accounts', acc.id, { pinSalt: salt, pinHash: await LocalAuth.hashSecret('1234', salt, 300), pinKdf: undefined });
+  expect(await handoffActions.unlock('1234')).toEqual({ result: 'ok' });
+  const upgraded = db.list('accounts', testUser.id)[0];
+  expect(upgraded.pinKdf).toBe('scrypt');
+  expect(upgraded.pinSalt).not.toBe(salt);
+  expect(upgraded.pinHash).toBe(await LocalAuth.hashPassword('1234', upgraded.pinSalt!));
 });

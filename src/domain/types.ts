@@ -1,6 +1,6 @@
 /**
  * Modelo de dominio de BUDDY v2.1. Fechas de calendario en hora local `YYYY-MM-DD`; horas `HH:mm` (24 h, local);
- * instantes en ISO 8601. Todo registro lleva `SyncMeta` para sincronizar con Supabase (docs/SUPABASE_PLAN.md).
+ * instantes en ISO 8601. Todo registro lleva `SyncMeta` para sincronizar con el servidor (docs/SINCRONIZACION.md).
  */
 import type { TextScale } from '@/theme';
 
@@ -345,6 +345,8 @@ export interface AccountSettings extends SyncMeta {
   /** PIN de 4 dígitos (hash con sal) para salir de la pantalla del adulto mayor. */
   pinHash: string | null;
   pinSalt: string | null;
+  /** Sin valor = SHA-256 iterado (anterior a 2026-12-11): se migra a scrypt al escribir el PIN correcto. */
+  pinKdf?: 'scrypt';
   myAlerts: Record<AlertKind, boolean>;
   permissions: { camera: boolean; notifications: boolean; health: boolean };
   demoMode: boolean;

@@ -20,6 +20,14 @@ export async function savePhoto(uri: string): Promise<string> {
   }
 }
 
+/** Borra las fotos que no aparecen en `used` (la base en texto): las de una base que se apartó y ya no las nombra. */
+export function deletePhotosExcept(used: string) {
+  if (Platform.OS === 'web') return;
+  const dir = new Directory(Paths.document, 'buddy-photos');
+  if (!dir.exists) return;
+  for (const f of dir.list()) if (f instanceof File && !used.includes(f.name)) deletePhoto(f.uri);
+}
+
 export function deletePhoto(uri: string | null) {
   if (!uri || Platform.OS === 'web') return;
   try {

@@ -26,6 +26,18 @@ La prueba automatizada de esta ronda cubre presencia y navegación lógica de la
 | 4.4 | En BUDDY pregunta “¿qué automatizaciones tiene?”, pausa Sueño, cambia Ánimo a las 9 y luego reanúdala. | Responde según registros existentes y los cambios se ven en Rutina > Automatizaciones. | ☐ | ☐ |
 | 4.5 | Con notificaciones del sistema apagadas, abre la app y revisa Rutina > Automatizaciones. | La automatización se conserva y aparece en la pantalla cuando vence mientras BUDDY está abierto; no se afirma que el sistema enviara un aviso local. | ☐ | ☐ |
 
+## Arranque con la base cifrada (2026-12-12)
+
+Requisito para publicar (docs/ALMACENAMIENTO_SEGURO.md). Solo con datos [PRUEBA].
+
+1. **Expo Go en iPhone:** abrir. Si sale "ya no está la clave que lo protege", anotar la versión de Expo Go y la línea
+   `[BUDDY] La base local no abrió bien: …` de la terminal.
+2. **Empezar de nuevo:** "Volver" no cambia nada; al confirmar, pide entrar otra vez, la app queda vacía y no llega ningún
+   recordatorio antiguo. Registrar un medicamento, cerrar del todo y abrir: sigue ahí.
+3. **Cambio de celular:** iPhone con copia cifrada en el computador, iPhone con iCloud, iPhone a iPhone directo, y Android
+   a Android con el asistente del fabricante (Samsung, Xiaomi). Anotar si BUDDY abre con datos, vacío o con clave perdida.
+4. **Letra al máximo:** la confirmación se desplaza y se ven los dos botones.
+
 ## 0. Ronda V3.0 (2026-10-20): empieza por aquí
 
 En V3.0 el chat dejó de ser una pestaña (las pruebas 1.1 y 1.5 de V2.4 que hablan de la "pestaña BUDDY" o de la barra

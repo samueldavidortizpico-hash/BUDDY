@@ -1,9 +1,8 @@
-import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { FEATURES } from '@/config/features';
@@ -55,7 +54,7 @@ export default function SettingsSection() {
     about: S.sections.about,
     plan: S.sections.plan,
   };
-  const View_ = { account: Account, appearance: Appearance, elder: ElderScreenPrefs, alerts: MyAlerts, notifications: NotificationsSection, people: People, devices: Devices, legal: Legal, advanced: Advanced, about: About, plan: PlanSettings }[section as 'account'] ?? About;
+  const View_ = { account: Account, appearance: Appearance, elder: ElderScreenPrefs, alerts: MyAlerts, notifications: NotificationsSection, people: People, devices: Devices, legal: Legal, advanced: Advanced, about: About, ...(FEATURES.paidPlans ? { plan: PlanSettings } : {}) }[section as 'account'] ?? About;
   return (
     <ScreenContainer keyboard header={<ScreenHeader title={titles[section] ?? S.title} fallback="/settings" />}>
       <View_ />
@@ -421,8 +420,11 @@ function Legal() {
           const mine = Object.fromEntries(
             Object.entries(db_).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)).map(([k, v]) => [k, Object.values(v as Record<string, { ownerUserId?: string }>).filter((r) => r?.ownerUserId === userId)]),
           );
-          await Clipboard.setStringAsync(JSON.stringify(mine, null, 2));
-          toast(S.exported);
+          // Auditoría 2026-12-11 (S3): por la hoja de compartir del sistema, no el portapapeles (que otras apps y el
+          // portapapeles universal pueden leer). La persona elige a dónde va el archivo.
+          const r = await Share.share({ title: S.export, message: JSON.stringify(mine, null, 2) }).catch(() => null);
+          if (!r) toast(strings.common.errorTitle);
+          else if (r.action === Share.sharedAction) toast(S.exported);
         }}
       />
       <AppText variant="caption" color={t.c.muted}>{S.exportBody}</AppText>
@@ -453,7 +455,7 @@ function Advanced() {
   if (!account || !userId) return null;
   return (
     <View style={s.stack}>
-      {FEATURES.devTools ? (
+      {FEATURES.devTools && FEATURES.paidPlans ? (
         <View style={s.stack}>
           <AppText variant="secondaryStrong">{strings.plus.testPlanLabel}</AppText>
           <Segmented label={strings.plus.testPlanLabel} value={plan} onChange={(p: PlanId) => planActions.setTestPlan(p, userId)} options={PLAN_ORDER.map((p) => ({ key: p, label: PLANS[p].name }))} />

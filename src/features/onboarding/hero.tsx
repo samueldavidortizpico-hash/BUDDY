@@ -52,13 +52,15 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 /**
  * Color de cada paso: degradado de arriba abajo (vivo → profundo) y el tono profundo para el texto del botón. El texto
- * blanco va sobre la mitad baja (paradas 0,34 · 0,76), donde todos los pasos dan ≥ 5,5:1.
+ * blanco va sobre la mitad baja (paradas 0,34 · 0,76): las dos dan ≥ 4,5:1 con blanco en todos los pasos (lo comprueba
+ * theme/__tests__/contrast.test.ts). Auditoría 2026-12-11 (C1): el turquesa, el coral y el azul medios daban 4,17, 3,66
+ * y 4,50:1; se oscurecieron sin cambiar el matiz.
  */
 export const SLIDES = [
-  { colors: ['#22B8A9', '#0F8A8C', '#0A4660'], deep: '#0A4660' },
+  { colors: ['#22B8A9', '#0E7F81', '#0A4660'], deep: '#0A4660' },
   { colors: ['#4FCB8E', '#168363', '#0A4A3E'], deep: '#0A4A3E' },
-  { colors: ['#FF9E7A', '#E4573F', '#8E2B4E'], deep: '#8E2B4E' },
-  { colors: ['#63B5FA', '#3A72E0', '#232F86'], deep: '#232F86' },
+  { colors: ['#FF9E7A', '#C44B36', '#8E2B4E'], deep: '#8E2B4E' },
+  { colors: ['#63B5FA', '#386DD7', '#232F86'], deep: '#232F86' },
   { colors: ['#B49BFF', '#6C56E0', '#2A2168'], deep: '#2A2168' },
   { colors: ['#4A5BA8', '#252E72', '#0E1236'], deep: '#0E1236' },
 ] as const;

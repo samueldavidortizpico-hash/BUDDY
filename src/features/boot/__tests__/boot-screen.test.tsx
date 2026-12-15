@@ -4,14 +4,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { RenderProviders } from '@/testing/render-fixtures';
 
 import { BootScreen } from '../boot-screen';
-import { STAGE_LABEL } from '../stages';
+import { FAIL_TEXT, STAGE_LABEL, START_OVER } from '../stages';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 
 const none = { appearance: true, fonts: false, data: false, session: false };
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
-const ui = async (done: typeof none, onDone = jest.fn(), onRetry = jest.fn()) => await render(<RenderProviders><BootScreen done={done} onDone={onDone} onRetry={onRetry} /></RenderProviders>);
+const ui = async (done: typeof none, onDone = jest.fn(), onRetry = jest.fn()) => await render(<RenderProviders><BootScreen done={done} onDone={onDone} onRetry={onRetry} onStartOver={jest.fn()} /></RenderProviders>);
 
 it('muestra BUDDY, el lema y la tarea real que se está haciendo, con su progreso', async () => {
   await ui(none);
@@ -29,6 +29,44 @@ it('avisa si tarda y, si falla, ofrece reintentar', async () => {
   await act(() => { jest.advanceTimersByTime(12_000); });
   await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
   expect(onRetry).toHaveBeenCalled();
+});
+
+describe('la base no abre: cada causa con su mensaje y su salida, sin esperar 15 s', () => {
+  const open = async (failure: 'key_lost' | 'tampered' | 'unavailable', onStartOver = jest.fn(async () => undefined), onRetry = jest.fn()) => {
+    await render(<RenderProviders><BootScreen done={none} failure={failure} onDone={jest.fn()} onRetry={onRetry} onStartOver={onStartOver} /></RenderProviders>);
+    return { onStartOver, onRetry };
+  };
+
+  it.each(['tampered', 'unavailable'] as const)('%s: explica y deja reintentar, sin ofrecer empezar de nuevo', async (kind) => {
+    const { onRetry } = await open(kind);
+    expect(screen.getByText(FAIL_TEXT[kind])).toBeTruthy();
+    expect(screen.queryByRole('button', { name: START_OVER.action })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('clave perdida: no ofrece reintentar; empezar de nuevo pide confirmación y se puede volver', async () => {
+    const { onStartOver } = await open('key_lost');
+    expect(screen.getByText(FAIL_TEXT.key_lost)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.action }));
+    for (const line of START_OVER.body) expect(screen.getByText(line)).toBeTruthy();
+    expect(onStartOver).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.back }));
+    expect(screen.getByText(FAIL_TEXT.key_lost)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.action }));
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.confirm }));
+    expect(onStartOver).toHaveBeenCalledTimes(1);
+  });
+
+  it('si empezar de nuevo falla, lo dice y deja intentarlo otra vez', async () => {
+    const { onStartOver } = await open('key_lost', jest.fn(async () => { throw new Error('[PRUEBA]'); }));
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.action }));
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.confirm }));
+    expect(screen.getByText(START_OVER.error)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.confirm }));
+    expect(onStartOver).toHaveBeenCalledTimes(2);
+  });
 });
 
 it('al terminar todas las tareas se desvanece y avisa que puede mostrarse la app', async () => {

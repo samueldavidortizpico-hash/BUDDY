@@ -1,7 +1,7 @@
 ---
 
 name: buddy-medical-safety
-description: Reglas de seguridad clínica, privacidad y trazabilidad para BUDDY. Usar SIEMPRE que se trabaje en funciones de medicamentos (registro, dosis, interacciones, advertencias), funciones de IA (extracción desde fotos de recetas/cajas, resúmenes, chat), monitoreo de salud o signos vitales, alertas al paciente o cuidador, manejo de datos de salud, consentimiento, claves/API o Supabase con datos sensibles, y antes de habilitar cualquier evaluación médica para usuarios reales.
+description: Reglas de seguridad clínica, privacidad y trazabilidad para BUDDY. Usar SIEMPRE que se trabaje en funciones de medicamentos (registro, dosis, interacciones, advertencias), funciones de IA (extracción desde fotos de recetas/cajas, resúmenes, chat), monitoreo de salud o signos vitales, alertas al paciente o cuidador, manejo de datos de salud, consentimiento, claves, API o servidor (AWS) con datos sensibles, y antes de habilitar cualquier evaluación médica para usuarios reales.
 ---
 
 # BUDDY — Seguridad médica
@@ -61,12 +61,12 @@ Los umbrales de monitoreo (presión, glucosa, frecuencia cardiaca, etc.) **no lo
 - Consentimiento explícito, granular y revocable para: uso de IA sobre fotos/datos, compartir con cuidadores, notificaciones con contenido sensible.
 - Minimización: no enviar a servicios de IA más datos de los necesarios; quitar identificadores cuando sea posible.
 - Notificaciones en pantalla de bloqueo sin nombre del medicamento por defecto (configurable).
-- Supabase: RLS activado en **todas** las tablas con datos de salud y políticas probadas (ver `buddy-testing`). Acceso cuidador–paciente solo mediante vínculo aceptado.
+- Servidor (AWS, `docs/backend/`): **cada** ruta con datos de salud comprueba token, vínculo activo, rol y consentimiento, con pruebas (ver `buddy-testing`). Acceso cuidador–paciente solo mediante vínculo aceptado. La app nunca es la única barrera.
 - Derecho a exportar y eliminar los datos.
 
 ## Claves y datos sensibles
 
-- Nunca claves secretas en el cliente. En la app solo la `anon key` de Supabase (protegida por RLS). `service_role` y claves de IA o de bases farmacológicas solo en Edge Functions o backend.
+- Nunca claves secretas en el cliente. En la app solo identificadores públicos (URL de la API, región, pool y clientes de Cognito sin secreto). Credenciales de AWS y claves de IA o de bases farmacológicas, solo en el backend.
 - Las variables `EXPO_PUBLIC_*` se incrustan en el bundle: nunca secretos ahí.
 - Tokens de sesión en `expo-secure-store`.
 - No registrar (logs, Sentry, analítica) nombres de medicamentos, diagnósticos, imágenes ni datos identificables.
@@ -85,7 +85,7 @@ Ninguna función que evalúe riesgos, interacciones o valores de salud se activa
 - [ ] Revisión documentada por un profesional de salud cualificado (médico/farmacéutico) de reglas, umbrales y textos.
 - [ ] Textos revisados: sin diagnóstico, sin instrucciones de modificar tratamiento, con derivación clara.
 - [ ] Feature flag desactivado por defecto; activación gradual y reversible.
-- [ ] Revisión de privacidad, consentimiento y RLS completada.
+- [ ] Revisión de privacidad, consentimiento y permisos del servidor completada.
 - [ ] Evaluado si la función cae bajo regulación de software como dispositivo médico en el país objetivo; si es así, detenerse y consultar con el usuario.
 - [ ] Aprobación explícita del responsable del proyecto.
 
@@ -96,7 +96,7 @@ Ninguna función que evalúe riesgos, interacciones o valores de salud se activa
 - [ ] ¿Se muestra la incertidumbre y lo que falta?
 - [ ] ¿Cada advertencia tiene fuente y registro de trazabilidad?
 - [ ] ¿Hay secretos en el cliente o datos de salud en logs?
-- [ ] ¿RLS y consentimiento cubren el nuevo acceso a datos?
+- [ ] ¿Los permisos del servidor y el consentimiento cubren el nuevo acceso a datos?
 - [ ] ¿Se añadieron pruebas según `buddy-testing`?
 
 Si una solicitud contradice estas reglas, señalarlo antes de implementar y proponer la alternativa segura.
