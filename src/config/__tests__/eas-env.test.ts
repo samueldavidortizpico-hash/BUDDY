@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { scripts } from '../../../package.json';
 import { check } from '../../../scripts/check-eas-env';
 
 const ROOT = join(__dirname, '../../..');
@@ -17,6 +18,10 @@ const onEas = (profile: string, env: Record<string, string> = {}) => check(dir, 
 
 it('el eas.json del proyecto está limpio y tiene perfil de producción', () => {
   expect(check(ROOT, {})).toEqual({ development: [], preview: [], production: [] });
+});
+
+it('EAS ejecuta el control antes de instalar: sin este enganche, nada de lo de abajo protege un build', () => {
+  expect(scripts['eas-build-pre-install']).toBe('node scripts/check-eas-env.js');
 });
 
 const SWITCHES = ['EXPO_PUBLIC_PLAIN_DEV_DB', 'EXPO_PUBLIC_DEV_SANDBOX'];
