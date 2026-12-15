@@ -43,7 +43,8 @@ El paso 2 dice "A la hora exacta". En Android todavía no se ha comprobado: sin 
 
 El código menciona los bocetos `docs/referencias/onboarding-login/Paso1–4`, pero no están en el repositorio. Falta subirlos o quitar la mención.
 
-## Fallo que ya estaba en `develop`
+## Fallo menor que ya estaba en `develop`
 
-Al girar la pantalla, el carrusel puede saltar a otro paso. Se vio en el navegador, igual en `develop` y en la rama unida; en un teléfono
-no se ha probado. Desde que `develop` quitó el bloqueo vertical de `app.json`, la app puede girar. No se corrigió aquí.
+Al cambiar el ancho de la pantalla, el carrusel puede saltar a otro paso. Se vio en el navegador, igual en `develop` y en la rama unida. En
+el teléfono la app está fija en vertical (`orientation: portrait`), así que solo podría pasar en un plegable o con pantalla dividida, y no
+se ha probado. No se corrigió aquí.
