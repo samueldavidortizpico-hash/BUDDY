@@ -5,12 +5,12 @@
 > No es asesoría legal. Contrastado con el código el 2026-12-15. Los huecos van entre `[[ ]]` y deben llenarse antes de
 > publicar. Búscalos con `grep -n "\[\[" docs/legal/POLITICA_DE_PRIVACIDAD.md`.
 >
-> **Dos decisiones cambian este texto:**
+> **Dos cosas cambian este texto:**
 > 1. **Cuenta en la nube (Cognito, AWS).** Ya está construida, pero hoy solo la usa la pantalla de desarrollo: las pantallas
 >    de la app siguen con cuentas guardadas en el teléfono. La sección 3B describe la nube y **se publica solo cuando esas
 >    pantallas la usen**; ese mismo día se ajustan las secciones 3, 5, 6, 8 y 9.
-> 2. **Ubicación.** Hoy **sí está activa**: hay pestaña, pide el permiso y guarda posiciones en el teléfono si el adulto mayor
->    acepta. Si la V1 sale sin ella, primero se apaga en la app y se quitan sus permisos de `app.json`; después se borra de aquí.
+> 2. **Ubicación.** Apagada en la V1 (decisión 2026-12-15, `FEATURES.location`): sin pestaña y sin permiso. Es cierto a partir de
+>    la rama `fix/planes-sin-promesas`: no publicar este texto con una versión anterior. Si se enciende, esta política cambia antes.
 >
 > Huecos:
 > - `[[RESPONSABLE]]`: nombre o razón social del responsable del tratamiento.
@@ -19,7 +19,7 @@
 > - `[[DIRECCION]]`: dirección física.
 > - `[[CORREO_PRIVACIDAD]]`: correo para consultas y reclamos, p. ej. `privacidad@[[DOMINIO]]`.
 > - `[[TELEFONO]]`: teléfono de contacto.
-> - `[[DOMINIO]]`: dominio donde se publica, p. ej. `buddy.co`. La URL final sería `https://[[DOMINIO]]/privacidad`.
+> - `[[DOMINIO]]`: dominio donde se publica. La URL final sería `https://[[DOMINIO]]/privacidad`.
 > - `[[FECHA_VIGENCIA]]`: fecha desde la que rige.
 > - `[[BASE_LEGAL_TRANSFERENCIA_INTERNACIONAL]]` y `[[PLAZOS_DE_CONSERVACION]]` (sección 3B): los define el abogado.
 
@@ -46,7 +46,7 @@ cambia dosis.
 **En esta versión, todos los datos se guardan solo en el teléfono donde se usa BUDDY.** No hay un servidor de BUDDY que los
 reciba, ni copias en la nube hechas por BUDDY.
 
-- La base de datos del teléfono (personas, medicamentos, tomas, respuestas, citas, contactos, mensajes y ubicaciones) está
+- La base de datos del teléfono (personas, medicamentos, tomas, respuestas, citas, contactos y mensajes) está
   **cifrada** (AES-256-GCM) y su clave queda en el almacén seguro del sistema (Keychain en iPhone, Keystore en Android).
 - Las **fotos** se guardan en la carpeta privada de la app, que otras apps no pueden abrir. BUDDY no las cifra aparte.
 - También queda sin cifrar, en la memoria privada de la app, la **información general** de los medicamentos consultados
@@ -84,14 +84,13 @@ reciba, ni copias en la nube hechas por BUDDY.
 | Mensajes que escribe el familiar a BUDDY | Familiar que administra | Proponerle acciones con reglas que funcionan en el teléfono | No |
 | Nombre, correo y contraseña de la enfermera o cuidadora | Enfermera o cuidadora | Darle su propio acceso en este teléfono | No |
 | Contactos de confianza (nombre y teléfono) | Terceros que el familiar elige | Mostrar a quién llamar | No |
-| Ubicación del teléfono | Adulto mayor (**dato sensible**) | Que la familia sepa dónde está, solo si él acepta | No |
 
-**Datos sensibles.** Los datos de salud y la ubicación son sensibles (art. 5, Ley 1581). Nadie está obligado a darlos.
+**Datos sensibles.** Los datos de salud son sensibles (art. 5, Ley 1581). Nadie está obligado a darlos.
 BUDDY los usa solo para las finalidades de esta tabla, nunca para publicidad, y nunca los vende ni los cede.
 
-**Ubicación.** Solo se toma si el adulto mayor acepta compartirla, y solo con la app abierta (nunca en segundo plano).
-Se guardan como máximo las últimas 20 posiciones, en ese mismo teléfono. Puede dejar de compartirla cuando quiera desde su
-pantalla de opciones, y al hacerlo se borran las guardadas.
+**Ubicación.** **No está activa en esta versión.** BUDDY no pide el permiso de ubicación del teléfono ni lee dónde está nadie.
+Si usaste una versión de prueba anterior y compartiste la ubicación, las últimas posiciones (máximo 20) pueden seguir en la base
+cifrada de ese teléfono. Ya no se muestran ni se agregan más, y se borran con "Eliminar todos mis datos" o al eliminar la cuenta.
 
 **Notificaciones.** Los recordatorios se programan en el propio teléfono. Por defecto no muestran el nombre del
 medicamento en la pantalla bloqueada; el familiar puede activarlo. Los avisos de **citas** sí muestran su título y el lugar, y
@@ -105,8 +104,7 @@ BUDDY no envía tus datos a un servidor propio en esta versión. Solo esto sale 
    Biblioteca Nacional de Medicina de EE. UU. (RxNorm y MedlinePlus) enviando **solo el nombre o el código del
    medicamento**, nunca el nombre de la persona ni otros datos de su perfil. Como en cualquier consulta por internet, esos
    servicios ven la dirección IP de tu conexión.
-2. **Mapas.** Al ver la ubicación en un mapa, el proveedor de mapas del teléfono (Google Maps en Android, Apple Maps en
-   iPhone) recibe la zona que se dibuja. Al tocar "Cómo llegar", se abre la app de mapas con esa dirección.
+2. **Mapas.** Al tocar "Cómo llegar" en una cita, se abre la app de mapas del teléfono con la dirección de esa cita.
 3. **Enlaces.** Si tocas "Leer en MedlinePlus.gov", esa página se abre en tu navegador con sus propias reglas.
 4. **Compartir y exportar.** Si exportas tus datos o compartes una invitación, eres tú quien elige a qué app o persona
    se envían.
@@ -126,8 +124,8 @@ servicios que la usen.
 ## 7. Autorización
 
 Al crear la cuenta, el familiar acepta esta política y declara que tiene la **autorización del adulto mayor** para
-registrar sus datos, incluidos los sensibles. El adulto mayor da su propio consentimiento en la app para lo opcional,
-como compartir su ubicación, y puede retirarlo en cualquier momento.
+registrar sus datos, incluidos los sensibles. El adulto mayor, o quien lo represente, puede
+retirar esa autorización en cualquier momento (secciones 8 y 9).
 
 ## 8. Tus derechos
 
@@ -193,11 +191,11 @@ te lo diremos en la app y te pediremos autorización de nuevo cuando la ley lo e
    la sección 5. Hoy no se recopila nada en servidores propios.
 3. **Registro Nacional de Bases de Datos (SIC)**: revisar con el abogado si el responsable está obligado a inscribirse
    (depende de sus activos) y hacerlo antes de tener servidor.
-4. **Texto dentro de la app:** `strings.legal.privacy` no menciona la ubicación, las fotos sin cifrado propio ni los avisos de
+4. **Texto dentro de la app:** `strings.legal.privacy` no menciona las fotos sin cifrado propio ni los avisos de
    citas. Debe coincidir con esta política.
 5. **Enlace en la app**: cuando exista la URL, agregarla al texto de `strings.legal.privacy` en `src/i18n/es-CO.ts`. Ese
    texto ya resume esta política.
 6. **Al conectar el servidor**, antes de activarlo: publicar la sección 3B, ajustar las que dependen de ella y pedir el
    consentimiento nuevo dentro de la app.
-7. **Preguntas para el abogado:** base legal para guardar datos de salud en Estados Unidos; si basta que el familiar declare
-   la autorización del adulto mayor o hace falta prueba de ella; plazos de conservación; y datos de terceros (contactos).
+7. **Preguntas para el abogado:** base legal para guardar datos de salud en Estados Unidos; en esta versión el adulto mayor no autoriza nada
+   dentro de la app: si basta que el familiar declare su autorización o hace falta prueba de ella; plazos de conservación; y datos de terceros (contactos).
