@@ -712,7 +712,7 @@ export const esCO = {
   },
   elderOptions: {
     permissions: 'Permisos',
-    permissionsHint: 'Avisos, ubicación y cámara de este celular',
+    permissionsHint: 'Avisos y cámara de este celular',
     adminHint: 'Con la contraseña de la cuenta del administrador',
     look: 'Tamaño de letra y apariencia',
     lookHint: 'Solo cambia cómo se ve BUDDY. Tu rutina la organiza tu familia.',
