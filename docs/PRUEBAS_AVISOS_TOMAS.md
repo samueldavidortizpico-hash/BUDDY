@@ -63,7 +63,7 @@ En Expo Go para Android no se puede registrar un celular: hacen falta dos iPhone
 ## Decisión pendiente: la hora exacta en Android
 
 Desde Android 12, sin permiso de alarma exacta el sistema entrega el aviso a una hora **aproximada**, y BUDDY no lo pide. El caso 2 mide
-cuánto se retrasa. Si es demasiado, hay dos caminos, los dos con cambio en `app.json` y build nueva:
+cuánto se retrasa; el plan completo está en `PRUEBAS_ALARMA_EXACTA_ANDROID.md`. Si es demasiado, hay dos caminos, los dos con cambio en `app.json` y build nueva:
 
 - `SCHEDULE_EXACT_ALARM`: desde Android 14 viene negado y la persona lo activa en Ajustes.
 - `USE_EXACT_ALARM`: no pregunta, pero Google Play lo reserva para apps de alarma, temporizador o calendario. Hay que confirmar si BUDDY
