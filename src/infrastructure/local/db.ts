@@ -172,7 +172,6 @@ export const useDb = create<DbState>()(
       const kind = error ? openFailure(error) : null;
       useOpenFailure.setState({ kind });
       if (kind) diagnoseOpen(kind);
-      else if (encrypted?.health() === 'fallback') diagnoseOpen('fallback');
     },
   }),
 );
@@ -392,7 +391,7 @@ export const db = {
     await useDb.persist.rehydrate();
   },
 
-  /** Clave perdida: aparta el archivo cifrado sin borrarlo y abre una base vacía. `false`: la clave reapareció. */
+  /** Clave perdida o archivo alterado: lo aparta sin borrarlo y abre una base vacía. `false`: el archivo sí abre. */
   async startOver(): Promise<boolean> {
     const moved = encrypted ? await encrypted.setAside(DB_NAME) : false;
     await useDb.persist.rehydrate();

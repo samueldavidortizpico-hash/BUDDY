@@ -40,10 +40,11 @@ de una a otra sin tocar las pantallas.
   otro. La clave (256 bits) se genera una vez y vive en el SecureStore con el nombre `buddy.db.key`.
 - **Migración sin pérdida:** lee el original en claro → guarda `buddy.db.bak` → cifra → escribe `buddy.db.enc` →
   **verifica descifrando** → solo entonces borra el original. El respaldo se borra en la **siguiente apertura exitosa**.
-- **Reversión automática:** si algo falla al migrar, se borra el cifrado a medias y la app sigue leyendo y escribiendo el
-  original (`health() = 'fallback'`).
-  **Excepción a saber:** en ese caso, y hasta la siguiente apertura, los datos siguen en claro. Solo puede pasarle a quien
-  ya tenía una base en claro (versiones de prueba anteriores al 2026-12-11); una instalación nueva nace cifrada.
+- **Si la migración falla, no se abre** (2026-12-15): se borra el cifrado a medias, el original queda como estaba y la
+  portada ofrece "Reintentar". Antes la app seguía escribiendo en claro, también en producción.
+  **Excepción a saber:** hasta que la migración termine, el original sigue en claro; y el respaldo `buddy.db.bak`, hasta la
+  siguiente apertura. Solo le pasa a quien ya tenía una base en claro (versiones de prueba anteriores al 2026-12-11); una
+  instalación nueva nace cifrada.
 - **Si no abre, se dice por qué** (2026-12-12). La causa llega por `onRehydrateStorage` a `useOpenFailure` y la portada la
   muestra al instante; antes zustand se tragaba el error y solo se veía "Abriendo tus datos guardados". En ningún caso se
   escribe ni se borra nada, y tampoco se abre con el respaldo, porque lo confirmado ahí no se guardaría:
@@ -51,11 +52,11 @@ de una a otra sin tocar las pantallas.
   | Causa | Qué pasó | Salida |
   |---|---|---|
   | `key_lost` | El archivo está; su clave no | "Empezar de nuevo", con confirmación |
-  | `tampered` | La clave está; el archivo no se descifra | "Reintentar" |
+  | `tampered` | La clave está; el archivo no se descifra | "Reintentar" o "Empezar de nuevo", con confirmación |
   | `unavailable` | El teléfono no dejó leer la clave o el archivo | "Reintentar" |
   | `slow` | Pasaron 15 s sin terminar | "Reintentar" |
 
-- **Empezar de nuevo:** vuelve a probar la clave; cierra la sesión (sin la base no hay PIN de entrega); copia el archivo
+- **Empezar de nuevo:** vuelve a intentar abrir el archivo; cierra la sesión (sin la base no hay PIN de entrega); copia el archivo
   cifrado a `buddy.db.apartado.<fecha>.enc`, comprueba la copia y solo entonces quita el original; apaga los avisos de la
   base apartada. Nada se borra. **Eliminar la cuenta borra también todo lo apartado** y las fotos que ya nadie usa; como
   lo apartado no se puede abrir, no se sabe de qué cuenta era y se borra entero.
@@ -66,7 +67,8 @@ de una a otra sin tocar las pantallas.
 
 Cifrado y descifrado ida y vuelta; manipulación detectada (un byte cambiado) sin sobrescribir; migración desde datos en
 claro con respaldo y borrado en la siguiente apertura; clave perdida; interrupción a mitad de migración (corte después de
-escribir el cifrado y antes de borrar el original); reversión si cifrar falla. Usan AES-256-GCM real de Node con el mismo
+escribir el cifrado y antes de borrar el original); si cifrar falla, no abre ni escribe en claro; datos alterados apartados sin
+borrarse; con `__DEV__` falso y la bandera apagada, la base sigue cifrada. Usan AES-256-GCM real de Node con el mismo
 formato (IV de 12 bytes + texto cifrado + etiqueta de 16) que `combined('base64')` de expo-crypto.
 
 ## Copias de seguridad y límites

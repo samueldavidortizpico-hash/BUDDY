@@ -19,18 +19,19 @@ it('el eas.json del proyecto está limpio y tiene perfil de producción', () => 
   expect(check(ROOT, {})).toEqual({ development: [], preview: [], production: [] });
 });
 
-it('falla si el interruptor llega a producción por eas.json, heredado, por plataforma, del servidor o en un .env subido', () => {
-  eas({ production: { env: { ...PROD, EXPO_PUBLIC_PLAIN_DEV_DB: '1' } } });
+const SWITCHES = ['EXPO_PUBLIC_PLAIN_DEV_DB', 'EXPO_PUBLIC_DEV_SANDBOX'];
+it.each(SWITCHES)('%s: falla si llega a producción por eas.json, heredado, por plataforma, del servidor o en un .env subido', (name) => {
+  eas({ production: { env: { ...PROD, [name]: '1' } } });
   expect(check(dir, {}).production).toHaveLength(1);
-  eas({ base: { env: { ...PROD, EXPO_PUBLIC_PLAIN_DEV_DB: '0' } }, production: { extends: 'base' } });
+  eas({ base: { env: { ...PROD, [name]: '0' } }, production: { extends: 'base' } });
   expect(check(dir, {}).production).toHaveLength(1);
-  eas({ production: { env: PROD, android: { env: { EXPO_PUBLIC_PLAIN_DEV_DB: '1' } } } });
+  eas({ production: { env: PROD, android: { env: { [name]: '1' } } } });
   expect(check(dir, {}).production).toHaveLength(1);
   eas({ production: { env: PROD } });
   expect(onEas('production')).toEqual([]);
-  expect(onEas('production', { EXPO_PUBLIC_PLAIN_DEV_DB: '1' })).toHaveLength(1);
+  expect(onEas('production', { [name]: '1' })).toHaveLength(1);
   for (const file of ['.env', '.env.local', '.env.production']) {
-    writeFileSync(join(dir, file), 'A=1\nexport EXPO_PUBLIC_PLAIN_DEV_DB="1"\n');
+    writeFileSync(join(dir, file), `A=1\nexport ${name}="1"\n`);
     expect(onEas('production')).toHaveLength(1);
     rmSync(join(dir, file));
   }

@@ -4,11 +4,11 @@
  * SecureStore (Keychain / Keystore), nunca junto a los datos.
  *
  * Migración sin pérdida: lee el original en claro → guarda una copia de respaldo → cifra → verifica descifrando → solo
- * entonces borra el original. La copia se borra en la siguiente apertura exitosa. Si algo falla, sigue leyendo y
- * escribiendo el original (reversión). Si la clave se perdió o los datos fueron alterados, no finge que no hay datos:
- * queda bloqueado para escritura (no sobrescribe nada) y la lectura falla con su causa (`StorageOpenError`), que la
- * portada de arranque explica. Con la clave perdida, `setAside` aparta el archivo cifrado SIN borrarlo para empezar de
- * nuevo. En la consola solo sale el tipo de fallo, y solo en desarrollo (`diagnoseOpen`).
+ * entonces borra el original. La copia se borra en la siguiente apertura exitosa. Si algo falla, el original queda como
+ * estaba y la base NO abre (`unavailable`): nunca se trabaja en claro. Si la clave se perdió o los datos fueron alterados,
+ * no finge que no hay datos: queda bloqueado para escritura (no sobrescribe nada) y la lectura falla con su causa
+ * (`StorageOpenError`), que la portada de arranque explica. En esos dos casos `setAside` aparta el archivo cifrado SIN
+ * borrarlo para empezar de nuevo. En la consola solo sale el tipo de fallo, y solo en desarrollo (`diagnoseOpen`).
  */
 import { AESEncryptionKey, AESSealedData, aesDecryptAsync, aesEncryptAsync } from 'expo-crypto';
 
@@ -35,7 +35,7 @@ export interface TextStorage {
  * clave está, pero el archivo no se descifra. `unavailable`: el teléfono no dejó leer la clave o el archivo ahora mismo.
  */
 export type OpenFailure = 'key_lost' | 'tampered' | 'unavailable';
-export type StorageHealth = 'ok' | 'fallback' | OpenFailure;
+export type StorageHealth = 'ok' | OpenFailure;
 
 export class StorageOpenError extends Error {
   kind: OpenFailure;
@@ -55,7 +55,7 @@ export class KeyMissingError extends StorageOpenError {
  * TEMPORAL (2026-12-12): diagnóstico del arranque en el iPhone. Solo en desarrollo y solo el tipo de fallo: nunca datos,
  * nombres ni la clave. Quitar cuando el caso de Expo Go quede confirmado.
  */
-export function diagnoseOpen(kind: StorageHealth | 'slow') {
+export function diagnoseOpen(kind: OpenFailure | 'slow') {
   if (__DEV__) console.log(`[BUDDY] La base local no abrió bien: ${kind}`);
 }
 
@@ -119,12 +119,13 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
       if ((await cipher.decrypt(sealed)) !== plain) throw new Error('verify');
       await base.removeItem(name);
       state = 'ok';
+      return plain;
     } catch {
-      // Reversión: el original sigue intacto y es el que se usa.
+      // El original sigue intacto y se reintenta. No se abre: lo nuevo se escribiría en claro (2026-12-15).
       await base.removeItem(ENC(name)).catch(() => undefined);
-      state = 'fallback';
+      state = 'unavailable';
+      throw new StorageOpenError('unavailable');
     }
-    return plain;
   }
 
   return {
@@ -154,7 +155,6 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
       return null;
     },
     async setItem(name: string, value: string): Promise<void> {
-      if (state === 'fallback') return base.setItem(name, value);
       if (state !== 'ok') return; // bloqueado: no sobrescribir datos que no se pudieron leer
       await base.setItem(ENC(name), await cipher.encrypt(value, true));
     },
@@ -162,18 +162,19 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
       await Promise.all([base.removeItem(name), base.removeItem(ENC(name)), base.removeItem(BAK(name))]);
     },
     /**
-     * Clave perdida: aparta lo guardado sin borrarlo, para empezar de nuevo. Copia → comprueba la copia → solo entonces
-     * quita el original. Vuelve a probar la clave antes: si reapareció, no aparta nada y devuelve `false`.
+     * Clave perdida o archivo alterado: aparta lo guardado sin borrarlo, para empezar de nuevo. Copia → comprueba la copia
+     * → solo entonces quita el original. Antes vuelve a intentar abrirlo: si abre, no aparta nada y devuelve `false`.
      */
     async setAside(name: string, stamp = new Date().toISOString()): Promise<boolean> {
       const sealed = await base.getItem(ENC(name));
-      if (sealed === null || state !== 'key_lost') return false;
+      if (sealed === null || state === 'unavailable') return false;
       try {
-        await cipher.decrypt(sealed);
+        JSON.parse(await cipher.decrypt(sealed)); // descifrar no basta: si no es la base, tampoco abriría
         state = 'ok';
         return false;
       } catch (e) {
-        if (!(e instanceof KeyMissingError)) throw e;
+        // El llavero no respondió: puede que el archivo esté bien.
+        if (e instanceof StorageOpenError && e.kind === 'unavailable') throw e;
       }
       const backup = await base.getItem(BAK(name));
       const move = async (from: string, to: string, value: string) => {
@@ -186,7 +187,7 @@ export function createEncryptedStorage(base: TextStorage, cipher: Cipher) {
       if (backup !== null) done.push(await move(BAK(name), backupKey, backup));
       for (const removeOriginal of done) await removeOriginal();
       state = 'ok';
-      // El respaldo estaba en claro: apartado queda cifrado con la clave nueva. Si falla, se conserva como estaba.
+      // El respaldo estaba en claro: apartado queda cifrado con la clave actual. Si falla, se conserva como estaba.
       if (backup !== null) await cipher.encrypt(backup, true).then((v) => base.setItem(backupKey, v)).catch(() => undefined);
       return true;
     },
