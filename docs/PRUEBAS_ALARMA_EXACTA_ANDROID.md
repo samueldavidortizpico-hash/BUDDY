@@ -1,9 +1,12 @@
 # Hora exacta de los avisos en Android: plan de pruebas
 
-2026-12-15. **Nada de esto se ha probado en un teléfono.** Decide si BUDDY pide `USE_EXACT_ALARM`. Hoy `app.json` no pide ningún permiso
+2026-12-15. **Nada de esto se ha probado en un teléfono.** Compara los avisos sin permiso, con `SCHEDULE_EXACT_ALARM` y con la entrega
+`alarmClock`. `USE_EXACT_ALARM` queda como opción, solo si Play Console la confirma. Hoy `app.json` no pide ningún permiso
 de alarma exacta y este documento no lo cambia. Completa los casos 2 y 11 de `PRUEBAS_AVISOS_TOMAS.md`. Solo con datos [PRUEBA].
 
 ## Qué se sabe
+
+**Meta (Samuel, 2026-12-15): ningún aviso perdido y ninguno con más de 5 min de retraso.**
 
 | | Sin permiso (hoy) | `SCHEDULE_EXACT_ALARM` | `USE_EXACT_ALARM` |
 |---|---|---|---|
@@ -18,7 +21,8 @@ de alarma exacta y este documento no lo cambia. Completa los casos 2 y 11 de `PR
 - En reposo, **cada app puede sonar una vez cada 9 min** con esos dos métodos, también con permiso. Dos tomas a las 8:00 y 8:05 pueden
   retrasarse (caso 6).
 - `expo-notifications` tiene otra entrega, `delivery: 'alarmClock'`, que Android no retrasa ni en reposo. También necesita uno de los
-  dos permisos. Es la variante C.
+  dos permisos; sin él vuelve a ser aproximada. Es la variante C. Android muestra el ícono de alarma: hay que ver si confunde.
+- La persona puede quitar `SCHEDULE_EXACT_ALARM` cuando quiera. Hay que ver qué pasa con los avisos ya programados (casos E1 a E3).
 
 Fuentes: developer.android.com `develop/background-work/services/alarms` y `training/monitoring-device-state/doze-standby`;
 docs.expo.dev `versions/v58.0.0/sdk/notifications`; support.google.com `answer/16558241`; y `ExpoSchedulingDelegate.kt` instalado.
@@ -31,12 +35,16 @@ Si solo hay uno, empezar por el Xiaomi, que suele ser el más estricto con las a
 | Variante | Cambio | Dónde |
 |---|---|---|
 | A | Ninguno | `develop` |
-| B | `"android.permission.USE_EXACT_ALARM"` en `android.permissions` de `app.json` | Rama de prueba, sin unir |
-| C | B, más `delivery: 'alarmClock'` en los avisos de medicamentos | Rama de prueba, solo si B no alcanza |
+| B | `"android.permission.SCHEDULE_EXACT_ALARM"` en `android.permissions` de `app.json` | Rama de prueba, sin unir |
+| C | B, más `delivery: 'alarmClock'` en los avisos de medicamentos | Rama de prueba, sin unir |
+
+`USE_EXACT_ALARM` no necesita medirse aparte: programa igual que B o C. Solo cambia quién da el permiso, y eso lo decide Play Console.
 
 - Build propia, **nunca Expo Go**: ahí el permiso y la batería son de Expo Go. `npx eas-cli@latest build --profile preview --platform android`.
 - Con `preview` se prueban los avisos del plan local, creando medicamentos [PRUEBA] en la app. La pantalla de desarrollo no entra en esa build;
   para las tomas del servidor hace falta una con `--profile development`.
+- En B y C, dar el permiso en Ajustes > Apps > Acceso especial > **Alarmas y recordatorios** > BUDDY, y después abrir la app y cambiar un
+  horario para que reprograme. Sin ese paso se estaría midiendo A.
 - Las variantes se reemplazan entre sí. Entre una y otra: desinstalar, instalar, dar el permiso de avisos y crear los medicamentos otra vez.
 
 ## Antes de medir
@@ -61,9 +69,18 @@ adb shell dumpsys alarm | Select-String "co.buddy.app" -Context 0,6
 | P4 | Activarlo en Ajustes y volver. | Se programan sin reinstalar. | ☐ | ☐ |
 | P5 | Silenciar solo el canal "Medicamentos". | No suena. **Anotar si BUDDY lo dice**: hoy no lo comprueba. | ☐ | ☐ |
 
+## Permiso de alarma exacta (B y C)
+
+| # | Pasos | Qué anotar | Samsung | Xiaomi |
+|---|---|---|---|---|
+| E1 | Instalar sin dar el permiso. | Los avisos llegan igual, aproximados. Ninguno se pierde. | ☐ | ☐ |
+| E2 | Darlo con avisos ya programados y **no** abrir BUDDY. | Si siguen aproximados hasta abrirla. | ☐ | ☐ |
+| E3 | Quitarlo con avisos programados. | **Si los pendientes se pierden**, y si vuelven al abrir BUDDY. | ☐ | ☐ |
+| E4 | Pedirle a un adulto mayor o a su familiar que lo active. | Si lo logra sin ayuda. Si no, hace falta una guía. | ☐ | ☐ |
+
 ## Casos de hora
 
-Cada caso en A y en B, con **3 avisos o más**. No tocar el teléfono mientras se espera: encender la pantalla lo saca del reposo.
+Cada caso en A, B y C, con **3 avisos o más**. No tocar el teléfono mientras se espera: encender la pantalla lo saca del reposo.
 
 | # | Caso | Cómo |
 |---|---|---|
@@ -116,14 +133,14 @@ Anotar "nunca llegó" como tal, no como un retraso grande. Un aviso repetido o a
 
 ## Cómo decidir
 
-Meta propuesta, por confirmar con Samuel: **ningún aviso perdido y ninguno con más de 5 min de retraso**, en los casos 2 a 8. Importa el peor,
-no el promedio: el servidor avisa al adulto mayor a los 10 min y al cuidador a los 30, así que un aviso local tarde hace llegar una
+La meta se mide en los casos 2 a 8. Importa el peor aviso, no el promedio: el servidor avisa al adulto mayor a los 10 min y al cuidador a los 30, así que un aviso local tarde hace llegar una
 alerta por una toma que nadie recordó.
 
 | Resultado | Qué hacer |
 |---|---|
 | A cumple | No pedir ningún permiso. Es lo más simple y sin riesgo en Play |
-| A no cumple y B sí | Consultar a Google Play antes de publicar con `USE_EXACT_ALARM` |
-| B tampoco cumple | Probar C |
-| Play lo rechaza | `SCHEDULE_EXACT_ALARM`, explicado y pedido en contexto, y decir en la app cuando falte |
+| A no cumple, B sí | `SCHEDULE_EXACT_ALARM`: pedirlo en contexto y decir en la app cuando falte |
+| B no cumple, C sí | Lo mismo, con `alarmClock` en los medicamentos |
+| E3 pierde avisos, o E4 muestra que las familias no logran activarlo | Preguntar en Play Console si BUDDY puede usar `USE_EXACT_ALARM`. **No declararlo antes de tener respuesta** |
+| Ninguna cumple | Los avisos del teléfono no bastan: el respaldo es el aviso del servidor |
 | Solo cumple tras cambiar ajustes de la marca | Hace falta una guía en la app para esa marca, con cualquier permiso |
