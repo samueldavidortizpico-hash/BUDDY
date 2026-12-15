@@ -83,6 +83,23 @@ describe('getMe', () => {
     await expect(api.getMe()).resolves.toEqual({ status: 'ready', me: { ...me, links: [{ ...me.links[0], linkRole: null }] } });
   });
 
+  it('activeDevice: distingue otro celular, ninguno y que el servidor no lo diga; mal formado no se adivina', async () => {
+    let activeDevice: unknown = { deviceId: 'd-1', registeredAt: '2026-12-13T15:00:00.000Z' };
+    const { auth, api } = openApp(cognitoWithUsers(), () => json(200, { ...me, role: 'ELDER', links: [], activeDevice }));
+    await auth.login(asElder);
+    const read = async () => {
+      const result = await api.getMe();
+      return result.status === 'ready' ? result.me.activeDevice : 'sin perfil';
+    };
+    await expect(read()).resolves.toEqual({ deviceId: 'd-1' });
+    activeDevice = null;
+    await expect(read()).resolves.toBeNull();
+    activeDevice = undefined;
+    await expect(read()).resolves.toBeUndefined();
+    activeDevice = { deviceId: 7 };
+    await expect(read()).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+
   it('el cuidador sin perfil no es un error: sigue a crearlo', async () => {
     let created = false;
     const { auth, api, calls } = openApp(cognitoWithUsers(), ({ route }) => {

@@ -59,7 +59,7 @@ function server() {
       if (method === 'PUT') profile = true;
       if (!isElder && !profile) return error(403, 'PROFILE_NOT_FOUND');
       const links = elderId && !isElder ? [{ otherUserId: elderId, direction: 'CARES_FOR', status: 'ACTIVE', isPrimary: true, linkRole: 'ADMIN' }] : [];
-      return json(200, { userId: 'u', role: isElder ? 'ELDER' : 'CAREGIVER', displayName: isElder ? '[PRUEBA] Persona' : '[PRUEBA] Cuidador', locale: 'es', timeZone: 'America/Bogota', links });
+      return json(200, { userId: 'u', role: isElder ? 'ELDER' : 'CAREGIVER', displayName: isElder ? '[PRUEBA] Persona' : '[PRUEBA] Cuidador', locale: 'es', timeZone: 'America/Bogota', links, ...(isElder ? { activeDevice: null } : {}) });
     }
     if (path === '/elders') {
       elderId = cognito.addUser(`${LOGIN_ID}@elder.buddy.invalid`, 'mayor', TEMPORARY, true).sub;

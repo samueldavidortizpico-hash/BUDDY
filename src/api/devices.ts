@@ -1,10 +1,10 @@
 /**
  * Este celular ante el servidor, para los avisos.
  *
- * Un adulto mayor tiene UN solo celular activo: registrar otro borra el anterior (D7 del backend). El celular desplazado no
- * recibe ninguna señal y el contrato no tiene cómo preguntarlo. Por eso, en la cuenta del adulto mayor, cada celular se
- * registra una vez por inicio de sesión: si el viejo volviera a registrarse al abrir la app, le quitaría los avisos al
- * nuevo sin que nadie lo supiera. Para recuperarlos a propósito: `registerDevice({ takeOver: true })`.
+ * Un adulto mayor tiene UN solo celular activo: registrar otro borra el anterior (D7 del backend). El desplazado se entera
+ * por `activeDevice` en `GET /me` (lo mira `src/reminders`). En la cuenta del adulto mayor cada celular se registra una vez
+ * por inicio de sesión: si el viejo volviera a registrarse al abrir la app, le quitaría los avisos al nuevo sin que nadie lo
+ * supiera. Para recuperarlos a propósito: `registerDevice({ takeOver: true })`.
  */
 import type { SignedIn } from '@/auth/service';
 import type { SecureKeys } from '@/auth/secure-store';

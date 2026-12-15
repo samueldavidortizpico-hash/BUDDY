@@ -3,26 +3,24 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 
-import { ApiError, getOccurrences, registerDevice, type Occurrence } from '@/api';
+import { ApiError, deviceId, getMe, getOccurrences, registerDevice, type Occurrence } from '@/api';
 import type { SessionState } from '@/auth/service';
 import { FEATURES } from '@/config/features';
 import { applyPlan, clearScheduled } from '@/infrastructure/notifications';
 import { RenderProviders } from '@/testing/render-fixtures';
 
-import { isDisplaced } from '../displaced';
 import { MAX_REMINDERS, nextDoses, startReminders, syncReminders, useReminders } from '../index';
 import ReminderGate from '../reminder-gate';
 
 const mockWrite = new Set<() => void>();
 jest.mock('@/api', () => {
   const errors = jest.requireActual<object>('@/api/errors');
-  return { ...errors, getOccurrences: jest.fn(), registerDevice: jest.fn(), onWrite: (l: () => void) => (mockWrite.add(l), () => mockWrite.delete(l)) };
+  return { ...errors, deviceId: jest.fn(), getMe: jest.fn(), getOccurrences: jest.fn(), registerDevice: jest.fn(async () => 'registered'), onWrite: (l: () => void) => (mockWrite.add(l), () => mockWrite.delete(l)) };
 });
 const mockAuth = { state: { status: 'loading' } as SessionState, listeners: new Set<() => void>() };
 jest.mock('@/auth/instance', () => ({
   authService: { ready: async () => undefined, getState: () => mockAuth.state, subscribe: (l: () => void) => (mockAuth.listeners.add(l), () => mockAuth.listeners.delete(l)) },
 }));
-jest.mock('../displaced', () => ({ isDisplaced: jest.fn(async () => false) }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual<{ default: object }>('react-native-safe-area-context/jest/mock').default);
 
 type Scheduled = { identifier: string; content: { title: string; body: string }; trigger: { type: string; date: Date; channelId: string } };
@@ -40,6 +38,15 @@ const occ = (occId: string, hours: number, over: Partial<Occurrence> = {}): Occu
 const serve = (...occurrences: Occurrence[]) => read.mockResolvedValue({ timeZone: 'America/Bogota', today: '2026-12-14', occurrences });
 const session = (userId = 'mayor-1', role: 'elder' | 'caregiver' = 'elder'): SessionState => ({ status: 'signedIn', role, userId, startedAt: 1, expiresAt: 2 });
 
+const THIS = '3F2C9A1E-0000-4000-8000-000000000001'; // el servidor lo devuelve en minúsculas
+const OTHER = '3f2c9a1e-0000-4000-8000-000000000002';
+/** Lo que responde `GET /me`. `undefined`: no trae el campo. */
+const active = (id: string | null | undefined) =>
+  void jest.mocked(getMe).mockResolvedValue({
+    status: 'ready',
+    me: { userId: 'mayor-1', role: 'ELDER', displayName: '[PRUEBA] Persona', locale: 'es', timeZone: 'America/Bogota', links: [], activeDevice: id ? { deviceId: id } : (id as null | undefined) },
+  });
+
 /** Deja terminar la revisión en curso sin pedir otra. */
 const syncIdle = () => new Promise((done) => setTimeout(done, 50));
 
@@ -48,11 +55,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   system.length = 0;
   mockAuth.state = session();
-  jest.mocked(isDisplaced).mockResolvedValue(false);
+  jest.mocked(deviceId).mockResolvedValue(THIS);
+  active(THIS);
   jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: true, canAskAgain: true } as never);
 });
 afterEach(() => {
-  FEATURES.displacedDevice = false;
+  FEATURES.displacedDevice = true;
   jest.useRealTimers();
 });
 
@@ -209,27 +217,35 @@ it('se revisa al abrir, al volver a la app, tras una escritura, al cambiar la se
   every.mockRestore();
 });
 
-describe('celular desplazado (bandera encendida)', () => {
+describe('celular desplazado', () => {
   const TITLE = 'Los recordatorios suenan en otro celular';
   const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
   beforeEach(async () => {
     serve(occ('a', 1));
     await syncReminders();
-    FEATURES.displacedDevice = true;
-    jest.mocked(isDisplaced).mockResolvedValue(true);
+    active(OTHER);
   });
 
   it('con la bandera apagada ni se pregunta', async () => {
     FEATURES.displacedDevice = false;
+    jest.mocked(getMe).mockClear();
     await syncReminders();
-    expect(isDisplaced).not.toHaveBeenCalled();
+    expect(getMe).not.toHaveBeenCalled();
     expect(doses()).toHaveLength(1);
   });
 
-  it('cancela los avisos y pregunta; "Usar este celular" los recupera', async () => {
+  it('si el activo es este, aunque el id venga en minúsculas, los avisos siguen y no se registra otra vez', async () => {
+    active(THIS.toLowerCase());
+    await syncReminders();
+    expect(useReminders.getState()).toMatchObject({ status: 'scheduled', count: 1 });
+    expect(registerDevice).not.toHaveBeenCalled();
+  });
+
+  it('cancela los avisos, no se registra solo y pregunta; "Usar este celular" los recupera', async () => {
     await render(<ReminderGate />, { wrapper: RenderProviders });
     await screen.findByText(TITLE);
     expect(doses()).toEqual([]);
+    expect(registerDevice).not.toHaveBeenCalled();
 
     jest.mocked(registerDevice).mockRejectedValueOnce(new ApiError('NETWORK'));
     await press('Usar este celular');
@@ -237,7 +253,7 @@ describe('celular desplazado (bandera encendida)', () => {
     expect(doses()).toEqual([]);
 
     jest.mocked(registerDevice).mockImplementationOnce(async () => {
-      jest.mocked(isDisplaced).mockResolvedValue(false);
+      active(THIS);
       return 'registered';
     });
     await press('Usar este celular');
@@ -251,23 +267,45 @@ describe('celular desplazado (bandera encendida)', () => {
     await screen.findByText(TITLE);
     await press('Seguir sin recordatorios');
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
-    for (const answer of [async () => true, async () => Promise.reject(new ApiError('NETWORK'))]) {
-      jest.mocked(isDisplaced).mockImplementation(answer);
+    for (const answer of [() => active(OTHER), () => jest.mocked(getMe).mockRejectedValue(new ApiError('NETWORK'))]) {
+      answer();
       await act(syncReminders);
       expect(useReminders.getState().status).toBe('muted');
       expect(doses()).toEqual([]);
     }
-    jest.mocked(isDisplaced).mockResolvedValue(false);
+    active(THIS);
     await act(syncReminders);
     expect(doses()).toHaveLength(1);
-    jest.mocked(isDisplaced).mockResolvedValue(true);
+    active(OTHER);
     await act(syncReminders);
     expect(useReminders.getState().status).toBe('displaced');
   });
 
-  it('si no se puede saber, los avisos siguen', async () => {
-    jest.mocked(isDisplaced).mockRejectedValue(new ApiError('NETWORK'));
+  it.each([
+    ['sin red', () => jest.mocked(getMe).mockRejectedValue(new ApiError('NETWORK'))],
+    ['sin perfil', () => jest.mocked(getMe).mockResolvedValue({ status: 'no_profile' })],
+    ['si el servidor no lo dice', () => active(undefined)],
+    ['si no se puede leer el id de este celular', () => jest.mocked(deviceId).mockRejectedValueOnce(new Error('disco'))],
+  ])('%s, los avisos siguen', async (_, answer) => {
+    answer();
     await syncReminders();
-    expect(doses()).toHaveLength(1);
+    expect(useReminders.getState()).toMatchObject({ status: 'scheduled', count: 1 });
+    expect(registerDevice).not.toHaveBeenCalled();
+  });
+
+  it('si ningún celular recibe los avisos, programa los suyos y se registra; si registrar falla, siguen', async () => {
+    active(null);
+    jest.mocked(registerDevice).mockRejectedValueOnce(new ApiError('PUSH_TOKEN_UNAVAILABLE'));
+    await syncReminders();
+    expect(registerDevice).toHaveBeenCalledWith({ takeOver: true });
+    expect(useReminders.getState()).toMatchObject({ status: 'scheduled', count: 1 });
+  });
+
+  it('sin permiso no se registra aunque no haya ninguno', async () => {
+    active(null);
+    jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: false, canAskAgain: true } as never);
+    await syncReminders();
+    expect(useReminders.getState().status).toBe('no_permission');
+    expect(registerDevice).not.toHaveBeenCalled();
   });
 });

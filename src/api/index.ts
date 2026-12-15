@@ -52,7 +52,7 @@ const devices = devicesApi({
   newId: randomUUID,
   getPushToken,
 });
-export const { registerDevice, unregisterDevice } = devices;
+export const { deviceId, registerDevice, unregisterDevice } = devices;
 
 export const { createElder, createTemporaryPassword, getElder, updateElder } = eldersApi(api, randomUUID);
 export const { getConsent, grantConsent, revokeConsent } = consentsApi(api);

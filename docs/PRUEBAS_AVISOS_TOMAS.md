@@ -47,8 +47,18 @@ Anotar modelo, versión, **hora esperada y hora real**.
 | 13 | Cerrar sesión con avisos pendientes. | No suena ninguno. | ☐ | ☐ |
 | 14 | Cambiar la zona horaria del celular y volver a la app. | Suena en el mismo instante que antes, con la hora nueva del reloj. | ☐ | ☐ |
 
-La pantalla "Los recordatorios suenan en otro celular" no se puede probar aún: el servidor no dice cuál es el celular activo
-(`FEATURES.displacedDevice`, apagada). **Con dos celulares abiertos suenan los dos.**
+### Dos celulares con la misma cuenta del adulto mayor
+
+En Expo Go para Android no se puede registrar un celular: hacen falta dos iPhone, o una build propia con FCM configurado.
+
+| # | Pasos | Resultado esperado | Hecho |
+|---|---|---|---|
+| 15 | A registrado y con avisos. Entrar en B. | B muestra "Los recordatorios suenan en otro celular" y no programa nada. A sigue igual. | ☐ |
+| 16 | En B, "Usar este celular". Volver a la app en A. | B programa los avisos. A muestra la pantalla y cancela los suyos. La toma suena solo en B. | ☐ |
+| 17 | En A, "Seguir sin recordatorios". Cerrar y abrir A, también en modo avión. | Estado `muted`, sin volver a preguntar. A puede ver y marcar tomas. | ☐ |
+| 18 | En modo avión, abrir el celular activo. | Conserva los avisos. | ☐ |
+
+**Límite conocido:** A se entera al abrir la app o volver a ella. Hasta entonces sus avisos siguen y suenan los dos celulares.
 
 ## Decisión pendiente: la hora exacta en Android
 

@@ -194,8 +194,11 @@ function Account({ session, run, busy }: { session: SignedIn; run: Run; busy: bo
           onPress={() =>
             run('registerDevice', async () => {
               await notificationPermission(true);
-              void syncReminders(); // el permiso basta para los avisos locales, aunque registrar falle
-              return registerDevice();
+              try {
+                return await registerDevice();
+              } finally {
+                void syncReminders(); // después de registrar, para que vea cuál es el activo; y también si falla: basta el permiso
+              }
             })
           }
         />

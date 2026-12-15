@@ -1,7 +1,7 @@
 /** Perfil propio y vínculos. */
 import type { ApiClient } from './client';
 import { isApiError } from './errors';
-import { bool, knownOrNull, list, object, oneOf, str } from './parse';
+import { bool, knownOrNull, list, nullable, object, oneOf, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type Locale = 'es' | 'en';
@@ -24,6 +24,8 @@ export interface Link {
 }
 export interface Me extends Profile {
   links: Link[];
+  /** Solo el adulto mayor: el único celular que recibe sus avisos. `null` = ninguno. Ausente = el servidor no lo dijo. */
+  activeDevice?: { deviceId: string } | null;
 }
 /** `displayName`: de 1 a 80 caracteres. `timeZone`: nombre IANA. Lo que no se envía no cambia. */
 export interface MeInput {
@@ -36,6 +38,7 @@ export type MeResult = { status: 'ready'; me: Me } | { status: 'no_profile' };
 
 const profileShape = { userId: str, role: oneOf('CAREGIVER', 'ELDER'), displayName: str, locale: oneOf('es', 'en'), timeZone: str };
 const parseProfile = object<Profile>(profileShape);
+const parseDevice = nullable(object<{ deviceId: string }>({ deviceId: str }));
 const parseMe = object<Me>({
   ...profileShape,
   links: list(object<Link>({
@@ -45,6 +48,7 @@ const parseMe = object<Me>({
     isPrimary: bool,
     linkRole: knownOrNull('ADMIN', 'FAMILY', 'NURSE'),
   })),
+  activeDevice: (v) => (v === undefined ? undefined : parseDevice(v)), // ausente y `null` no son lo mismo
 });
 
 /** `onWrongRole`: aquí ROLE_NOT_ALLOWED solo puede significar que se entró por el cliente del otro rol. */

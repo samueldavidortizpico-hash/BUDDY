@@ -11,15 +11,13 @@
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
-import { getOccurrences, isApiError, onWrite, registerDevice, type ApiErrorCode, type Occurrence } from '@/api';
+import { deviceId, getMe, getOccurrences, isApiError, onWrite, registerDevice, type ApiErrorCode, type Occurrence } from '@/api';
 import { authService } from '@/auth/instance';
 import { secureKeys } from '@/auth/secure-store';
 import type { SignedIn } from '@/auth/service';
 import { FEATURES } from '@/config/features';
 import { cancelServerDoses, notificationPermission, scheduleServerDoses } from '@/infrastructure/notifications';
 import { addDays, toISODate } from '@/utils/dates';
-
-import { isDisplaced } from './displaced';
 
 /** Lo que iOS conserva pendiente por app. */
 export const MAX_REMINDERS = 64;
@@ -56,6 +54,20 @@ const elderSession = (): SignedIn | null => {
   return s.status === 'signedIn' && s.role === 'elder' ? s : null;
 };
 
+/** Qué celular recibe los avisos del adulto mayor, según el servidor. `unknown`: sin red o sin respuesta clara. */
+async function activeDevice(): Promise<'this' | 'other' | 'none' | 'unknown'> {
+  try {
+    const result = await getMe();
+    const active = result.status === 'ready' ? result.me.activeDevice : undefined;
+    if (active === undefined) return 'unknown';
+    if (active === null) return 'none';
+    // El servidor guarda el id en minúsculas.
+    return active.deviceId.toLowerCase() === (await deviceId()).toLowerCase() ? 'this' : 'other';
+  } catch {
+    return 'unknown';
+  }
+}
+
 async function sync(): Promise<void> {
   await authService.ready();
   const s = elderSession();
@@ -66,10 +78,10 @@ async function sync(): Promise<void> {
     return set({});
   }
 
+  const active = FEATURES.displacedDevice ? await activeDevice() : 'this';
   if (FEATURES.displacedDevice) {
-    const displaced = await isDisplaced().catch(() => null); // null = no se sabe
     const muted = (await secureKeys.getItem(MUTED_KEY).catch(() => null)) === markOf(s);
-    if (displaced || (displaced === null && muted)) {
+    if (active === 'other' || (active === 'unknown' && muted)) {
       await cancelServerDoses();
       return set({ status: muted ? 'muted' : 'displaced' });
     }
@@ -93,6 +105,8 @@ async function sync(): Promise<void> {
 
   const { count, until, failed } = await scheduleServerDoses(s.userId, doses);
   set({ status: 'scheduled', count, until, error: error ?? (failed ? 'SYSTEM' : null) });
+  // Ningún celular recibe los avisos del servidor: este los toma. Si falla, se repite en la próxima revisión; los locales ya están.
+  if (active === 'none') void registerDevice({ takeOver: true }).catch(() => undefined);
 }
 
 let running: Promise<void> = Promise.resolve();

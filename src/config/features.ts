@@ -19,8 +19,8 @@
  *   sin planes a la vista. El código de planes y RevenueCat se conserva para encenderla después.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
- * - `displacedDevice`: pantalla "Los recordatorios suenan en otro celular". APAGADA: el contrato 0.8.0 no dice cuál es el
- *   celular activo del adulto mayor. Pasos para encenderla en src/reminders/displaced.ts.
+ * - `displacedDevice`: si los avisos del adulto mayor pasaron a otro celular (`activeDevice` en `GET /me`, contrato 0.9.0),
+ *   este los cancela y muestra "Los recordatorios suenan en otro celular". Apagada, suenan los dos.
  * Zonas seguras e IA conversacional real no tienen código todavía.
  */
 export const FEATURES = {
@@ -28,7 +28,7 @@ export const FEATURES = {
   foodAnalysis: false,
   watch: false,
   paidPlans: false,
-  displacedDevice: false,
+  displacedDevice: true,
   encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
 };
