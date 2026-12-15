@@ -74,7 +74,7 @@ export async function startSession() {
 }
 
 /**
- * "Empezar de nuevo" cuando se perdió la clave de la base. Primero se cierra la sesión: sin la base tampoco está el PIN de
+ * "Empezar de nuevo" cuando se perdió la clave de la base o el archivo está alterado. Primero se cierra la sesión: sin la base tampoco está el PIN de
  * la entrega, y quien tenga el teléfono no debe quedar dentro como administrador. Los avisos ya programados salían de la
  * base apartada: se apagan (la portada lo dice antes de confirmar).
  */

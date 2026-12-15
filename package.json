@@ -68,6 +68,8 @@
     "test": "jest",
     "check:headers": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-headers.ts",
     "check:encryption": "node scripts/check-prod-encryption.mjs",
+    "check:eas": "node scripts/check-eas-env.js",
+    "eas-build-pre-install": "node scripts/check-eas-env.js",
     "typecheck": "tsc --noEmit"
   },
   "private": true,
