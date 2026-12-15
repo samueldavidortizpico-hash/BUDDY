@@ -2,8 +2,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { FEATURES } from '@/config/features';
-
 import { SERVER_ERROR_CODES } from '../errors';
 import { ROUTES } from '../routes';
 
@@ -25,17 +23,15 @@ it('toda ruta que usa la app está en el contrato', () => {
 });
 
 it('la app no usa rutas sin desplegar', () => {
-  // En el contrato 0.8.0 no queda ninguna marcada. Si el backend vuelve a marcar una, esto lo detecta.
+  // En el contrato 0.9.0 no queda ninguna marcada. Si el backend vuelve a marcar una, esto lo detecta.
   const pending = [...guide.matchAll(/\*\*NO DESPLEGADA\*\* `([A-Z]+ \S+)`/g)].map((m) => m[1]);
   expect(pending).toHaveLength(guide.split('NO DESPLEGADA').length - 1);
   expect(Object.values(ROUTES).filter((r) => pending.includes(r))).toEqual([]);
 });
 
-it('GET /me aún no dice cuál es el celular activo: la bandera sigue apagada', () => {
-  // Si falla, el contrato ya lo trae: seguir los pasos de src/reminders/displaced.ts y encender FEATURES.displacedDevice.
+it('GET /me dice cuál es el celular activo del adulto mayor', () => {
   const me = /\n {4}Me:\n([\s\S]*?)\n {4}\S/.exec(yaml)?.[1] ?? '';
-  expect(me).toContain('links');
-  expect(/device/i.test(me)).toBe(FEATURES.displacedDevice);
+  expect(me).toMatch(/activeDevice:\n\s+type: object\n\s+nullable: true\n\s+required: \[deviceId, registeredAt\]/);
 });
 
 it('la app conoce exactamente los códigos de error del contrato', () => {

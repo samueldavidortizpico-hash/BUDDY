@@ -2,7 +2,7 @@
 openapi: 3.0.3
 info:
   title: BUDDY API
-  version: 0.8.0
+  version: 0.9.0
   description: Primer corte y etapa 2 (entregas D, E y F). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
@@ -62,6 +62,16 @@ components:
           required: [links]
           properties:
             links: { type: array, items: { $ref: "#/components/schemas/Link" } }
+            activeDevice:
+              type: object
+              nullable: true
+              required: [deviceId, registeredAt]
+              description: >
+                Solo para el adulto mayor: el único celular que recibe sus avisos. Si no es este celular, fue desplazado y
+                la app cancela sus avisos locales. null = ninguno registrado. Un cuidador no recibe este campo.
+              properties:
+                deviceId: { type: string, format: uuid }
+                registeredAt: { type: string, format: date-time }
     MeIn:
       type: object
       additionalProperties: false
@@ -94,6 +104,16 @@ components:
         notes: { type: string, nullable: true }
         phone: { type: string, nullable: true, description: E.164. Solo lo ven los vinculados; nunca va en push ni en logs. }
         loginId: { type: string, nullable: true, description: Solo para el ADMIN. }
+        activeDevice:
+          type: object
+          nullable: true
+          required: [platform, registeredAt]
+          description: >
+            Solo para el ADMIN y con el consentimiento vigente; si no, el campo no viene. Qué celular recibe los avisos del
+            adulto mayor, sin su id. null = ninguno registrado.
+          properties:
+            platform: { type: string, enum: [ios, android] }
+            registeredAt: { type: string, format: date-time }
     ElderPatch:
       type: object
       additionalProperties: false

@@ -111,12 +111,12 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 | Método y ruta | Auth | Respuestas |
 |---|---|---|
 | `GET /health` | pública | `200 {"status":"ok","version":"<commit>"}` |
-| `GET /me` | access token | `200` perfil, rol y vínculos · `401` · `403 PROFILE_NOT_FOUND` |
+| `GET /me` | access token | `200` perfil, rol, vínculos y, para el adulto mayor, `activeDevice` · `401` · `403 PROFILE_NOT_FOUND` |
 | `PUT /me` | access token | `200` perfil · `400 INVALID_BODY` · `401` · `403 ROLE_NOT_ALLOWED` |
 | `PUT /devices/{deviceId}` | access token | `204` · `400 INVALID_BODY` / `INVALID_PUSH_TOKEN` · `401` · `403` · `409 DEVICE_LIMIT_REACHED` / `CONFLICT` |
 | `DELETE /devices/{deviceId}` | access token | `204` (idempotente) · `400` · `401` · `403` |
 | `POST /elders` | access token CAREGIVER + cabecera `Idempotency-Key` | `201` `{elderId, loginId, temporaryPassword}` (solo esta vez, `no-store`) · `200` reintento ya hecho (sin contraseña) · `400` · `403 ROLE_NOT_ALLOWED` / `PLAN_REQUIRED` · `409` otra petición con la misma clave · `429 THROTTLED` |
-| `GET /elders/{elderId}` | access token, vinculado | `200` perfil (`loginId` solo para el ADMIN) · `404` si no hay vínculo |
+| `GET /elders/{elderId}` | access token, vinculado | `200` perfil (`loginId` y `activeDevice` solo para el ADMIN) · `404` si no hay vínculo |
 | `PUT /elders/{elderId}/profile` | access token, ADMIN | `200` · `400` · `404` |
 | `POST /elders/{elderId}/temporary-password` | access token, ADMIN | `200 {temporaryPassword}` (`no-store`, vence en 24 h, cierra las sesiones del adulto mayor) · `404` · `429` |
 | `GET`/`PUT`/`DELETE /me/consents/CARE_DATA` | access token del **adulto mayor** | `200` / `200` (`{textVersion}`) / `204` · `403 ROLE_NOT_ALLOWED` si no es ELDER · `404` otro tipo |
@@ -146,6 +146,28 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 - Un usuario autenticado en Cognito pero **sin perfil en BUDDY** recibe `403 PROFILE_NOT_FOUND` en todas las rutas protegidas,
   salvo `PUT /me`, que crea su perfil de cuidador.
 - Límite del stage: 10 peticiones/s, ráfaga de 20. Por encima, `429`.
+
+## Celular activo del adulto mayor (contrato 0.9.0)
+
+Un adulto mayor tiene un solo celular activo. Al registrar otro, el anterior queda desplazado y se entera por `GET /me`:
+
+```json
+{ "role": "ELDER", "activeDevice": { "deviceId": "3f2c…", "registeredAt": "2026-12-13T15:00:00.000Z" } }
+```
+
+La app lo revisa en cada apertura y al volver a primer plano, **antes** de programar los avisos locales:
+
+| `activeDevice` | Qué hace la app |
+|---|---|
+| es este celular | Programa sus avisos como siempre |
+| es otro celular | **Cancela sus avisos locales** y muestra "Los recordatorios suenan en otro celular", con "Usar este celular" (`PUT /devices`) y "Seguir sin recordatorios". No se registra sola ni cierra la sesión |
+| `null` | Nadie recibe avisos: pide el permiso si falta y se registra |
+| sin red | No cambia nada: es preferible un aviso doble que ninguno |
+
+- El celular desplazado puede seguir viendo y marcando tomas.
+- **El ADMIN** recibe en `GET /elders/{elderId}` `activeDevice: { platform, registeredAt }`, sin el `deviceId`. Antes del
+  consentimiento el campo no viene. `null` significa que ningún celular recibe los avisos.
+- `registeredAt` es desde cuándo está activo; abrir la app otra vez no lo cambia.
 
 ## Medicamentos y horarios (entrega D, contrato 0.5.0)
 
