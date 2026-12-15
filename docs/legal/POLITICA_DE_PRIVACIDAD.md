@@ -64,7 +64,8 @@ reciba, ni copias en la nube hechas por BUDDY.
 - **Inicio de sesión:** lo maneja Amazon Cognito, un servicio de Amazon Web Services (AWS). Recibe tu correo y tu contraseña, y
   guarda la contraseña protegida: BUDDY no puede leerla.
 - **Qué se guarda en la nube:** tu nombre y correo; el nombre del adulto mayor y quiénes lo cuidan; y los medicamentos y
-  horarios que escribes, que nadie más ve hasta que el adulto mayor acepta. Solo si acepta se crean sus tomas. También el identificador del celular que recibe los avisos.
+  horarios que escribes, que nadie más ve hasta que el adulto mayor acepta. Solo si acepta se crean sus tomas.
+  También el identificador del celular que recibe los avisos.
 - **Dónde:** en centros de datos de AWS en **Estados Unidos** (Ohio, `us-east-2`). Es un envío de datos a otro país:
   `[[BASE_LEGAL_TRANSFERENCIA_INTERNACIONAL]]`.
 - **Cuánto tiempo:** `[[PLAZOS_DE_CONSERVACION]]`.
