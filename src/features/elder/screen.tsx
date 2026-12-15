@@ -14,6 +14,7 @@ import { PressableScale } from '@/components/pressable-scale';
 import { type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
+import { FEATURES } from '@/config/features';
 import { planNotifications } from '@/domain/notifications';
 import { estimateStock } from '@/domain/stock';
 import { applyPlan } from '@/infrastructure/notifications';
@@ -258,7 +259,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       </View>
 
       {/* Solo informa: los permisos se cambian en Opciones > Permisos, nunca desde aquí. */}
-      {elder.locationConsent === 'granted' ? (
+      {FEATURES.location && elder.locationConsent === 'granted' ? (
         <View accessible accessibilityLabel={E.sharingLocation} style={[s.locationChip, t.hairline]}>
           <Icon name="location" color={t.ink.mint} size={16} />
           <AppText variant="caption" color={t.c.text}>{E.sharingLocation}</AppText>

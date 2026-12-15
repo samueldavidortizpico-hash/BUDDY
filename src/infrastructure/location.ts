@@ -5,9 +5,12 @@
  */
 import * as Location from 'expo-location';
 
+import { FEATURES } from '@/config/features';
+
 export type FixResult = { ok: true; lat: number; lng: number; accuracy: number | null } | { ok: false; reason: 'denied' | 'unavailable' };
 
 export async function currentFix(ask: boolean): Promise<FixResult> {
+  if (!FEATURES.location) return { ok: false, reason: 'unavailable' }; // V1 sin ubicación: ni se pide el permiso
   try {
     const perm = ask ? await Location.requestForegroundPermissionsAsync() : await Location.getForegroundPermissionsAsync();
     if (!perm.granted) return { ok: false, reason: 'denied' };
