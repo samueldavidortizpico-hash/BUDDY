@@ -552,9 +552,12 @@ export const motion = {
   pressScale: 0.97,
   /** Tarjetas y filas. */
   pressScaleCard: 0.98,
-  /** Resorte del toque (amortiguación 15, rigidez 300) y de lo que el usuario arrastra. */
-  spring: { damping: 15, stiffness: 300, mass: 1 },
-  springSoft: { damping: 11, stiffness: 140, mass: 1 },
+  /**
+   * Resortes SIN rebote: amortiguación cercana a la crítica y `overshootClamping`, así llegan al valor final sin
+   * pasarse ni oscilar. Toque y lo que el usuario arrastra (amortiguación 30, rigidez 300) y entradas suaves (22, 140).
+   */
+  spring: { damping: 30, stiffness: 300, mass: 1, overshootClamping: true },
+  springSoft: { damping: 22, stiffness: 140, mass: 1, overshootClamping: true },
   /** Entradas escalonadas: 40 ms entre elementos, máximo 6. */
   stagger: 40,
   staggerMax: 6,

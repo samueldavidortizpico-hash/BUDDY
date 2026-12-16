@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast ? (
         <Animated.View
           key={toast.id}
-          entering={reduce ? FadeIn.duration(150) : SlideInUp.springify().damping(18).stiffness(240)}
+          entering={reduce ? FadeIn.duration(150) : SlideInUp.springify().damping(30).stiffness(240)}
           exiting={FadeOutUp.duration(180)}
           pointerEvents={toast.action ? 'box-none' : 'none'}
           accessibilityLiveRegion="polite"
@@ -112,7 +112,7 @@ export function BottomSheet({ visible, onClose, title, children }: { visible: bo
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={strings.common.close}>
           <View style={s.scrim} />
         </Pressable>
-        <Animated.View entering={reduce ? FadeIn.duration(150) : SlideInDown.springify().damping(22).stiffness(220)} accessibilityViewIsModal style={[s.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+        <Animated.View entering={reduce ? FadeIn.duration(150) : SlideInDown.springify().damping(29).stiffness(220)} accessibilityViewIsModal style={[s.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={s.handle} />
           <View style={s.sheetHead}>
             <AppText variant="h2" style={s.flex} accessibilityRole="header">
@@ -220,7 +220,7 @@ export function SuccessBurst({ title, text, icon = 'check', children }: { title:
       <View style={s.burst}>
         <Ring delay={0} />
         <Ring delay={450} />
-        <Animated.View entering={ZoomIn.springify().damping(11)} style={s.checkOrb}>
+        <Animated.View entering={ZoomIn.springify().damping(20)} style={s.checkOrb}>
           <Icon name={icon} size={52} color={t.ink.mint} strokeWidth={2.2} />
         </Animated.View>
       </View>

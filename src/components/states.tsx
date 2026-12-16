@@ -41,7 +41,7 @@ export function EmptyState({
   const reduce = useReducedMotion();
   const open = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {
-    if (!reduce) open.set(withSpring(1, { damping: 14, stiffness: 120 }));
+    if (!reduce) open.set(withSpring(1, { damping: 20, stiffness: 120, overshootClamping: true }));
   }, [reduce, open]);
   const ringA = useAnimatedStyle(() => ({ opacity: 0.9 * open.value, transform: [{ scale: 0.6 + 0.4 * open.value }] }));
   const ringB = useAnimatedStyle(() => ({ opacity: 0.55 * open.value, transform: [{ scale: 0.5 + 0.5 * open.value }] }));
