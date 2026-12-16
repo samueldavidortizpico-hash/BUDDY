@@ -209,7 +209,7 @@ function Row({ ids, domain, icon, title, detail, times = [], onPress }: { ids: s
 /** Entrada animada (deslizar y aparecer) solo para lo recién agregado; solo transform y opacidad. */
 function RecentFrame({ recent, children }: { recent: boolean; children: React.ReactNode }) {
   const reduce = useReducedMotion();
-  return recent && !reduce ? <Animated.View entering={FadeInRight.springify().damping(16)}>{children}</Animated.View> : <>{children}</>;
+  return recent && !reduce ? <Animated.View entering={FadeInRight.springify().damping(20)}>{children}</Animated.View> : <>{children}</>;
 }
 
 const useStyles = makeStyles((t) =>

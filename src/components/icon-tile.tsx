@@ -18,7 +18,7 @@ export function IconTile({ icon, domain, size = touch.tile }: { icon: IconName; 
   const tile = t.tiles[domain];
   const pop = useSharedValue(reduce ? 1 : 0.7);
   useEffect(() => {
-    if (!reduce) pop.set(withSpring(1, { damping: 11, stiffness: 220 }));
+    if (!reduce) pop.set(withSpring(1, { damping: 28, stiffness: 220, overshootClamping: true }));
   }, [reduce, pop]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
   return (

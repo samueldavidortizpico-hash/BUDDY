@@ -37,7 +37,7 @@ export function AuthShell({ tagline, back = '/', children, footer }: { tagline: 
     k.set(withTiming(keyboard ? 1 : 0, { duration: reduce ? motion.reduced : 220 }));
   }, [keyboard, reduce, k]);
   useEffect(() => {
-    rise.set(reduce ? withTiming(1, { duration: motion.reduced }) : withSpring(1, { damping: 18, stiffness: 160 }));
+    rise.set(reduce ? withTiming(1, { duration: motion.reduced }) : withSpring(1, { damping: 24, stiffness: 160, overshootClamping: true }));
   }, [reduce, rise]);
 
   const brand = useAnimatedStyle(() => ({ opacity: 1 - k.value, transform: [{ scale: 1 - 0.35 * k.value }, { translateY: -12 * k.value }] }));

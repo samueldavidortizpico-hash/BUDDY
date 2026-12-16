@@ -82,7 +82,7 @@ export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver 
   const fade = useSharedValue(1);
 
   useEffect(() => {
-    enter.set(reduce ? 1 : withSpring(1, { damping: 11, stiffness: 140, mass: 0.8 }));
+    enter.set(reduce ? 1 : withSpring(1, { damping: 20, stiffness: 140, mass: 0.8, overshootClamping: true }));
   }, [reduce, enter]);
 
   const target = view.kind === 'loading' ? view.progress : 1;
