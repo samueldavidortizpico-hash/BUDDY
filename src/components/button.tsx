@@ -188,7 +188,7 @@ function SuccessCheck({ color }: { color: string }) {
   const reduce = useReducedMotion();
   const v = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {
-    if (!reduce) v.set(withSpring(1, { damping: 12, stiffness: 260 }));
+    if (!reduce) v.set(withSpring(1, { damping: 26, stiffness: 260, overshootClamping: true }));
   }, [reduce, v]);
   const style = useAnimatedStyle(() => ({ opacity: v.value, transform: [{ scale: 0.5 + 0.5 * v.value }] }));
   return (
