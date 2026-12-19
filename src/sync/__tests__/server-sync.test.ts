@@ -1,0 +1,128 @@
+/**
+ * Modo servidor (fase A): la cola sobrevive sin red, gana el servidor ante VERSION_CONFLICT, la persona creada aquí pasa al
+ * id del servidor y la lectura trae medicamentos y tomas sin pisar lo que falta enviar. API falsa; base local real.
+ */
+import { ApiError, type Medications, type Occurrence } from '@/api';
+import { db } from '@/infrastructure/local/db';
+import { doseActions, medicationActions } from '@/state/care';
+import { seedMedication, seedRenderData, testUser } from '@/testing/render-fixtures';
+
+import { fromOccurrence, toAnswer, toServerMedication, toServerSchedule } from '../mappers';
+import { pendingForServer, pull, push, type SyncApi, type SyncContext } from '../server-sync';
+
+const TODAY = '2026-12-19';
+const ctx = (over: Partial<SyncContext> = {}): SyncContext => ({ ownerId: testUser.id, role: 'caregiver', today: TODAY, timeZone: 'America/Bogota', newId: () => 'sched-1', ...over });
+const LINKS = [{ otherUserId: 'srv-elder', direction: 'CARES_FOR' as const, status: 'ACTIVE' as const, isPrimary: true, linkRole: 'ADMIN' as const }];
+const me = (links: typeof LINKS = []) => ({ status: 'ready' as const, me: { userId: testUser.id, role: 'CAREGIVER' as const, displayName: 'Laura', locale: 'es' as const, timeZone: 'America/Bogota', links } });
+
+const occurrence = (over: Partial<Occurrence> = {}): Occurrence => ({
+  occId: 'occ-1', medId: 'med-1', schedId: 'sched-1', localDate: TODAY, localTime: '08:00', dueAt: `${TODAY}T13:00:00.000Z`, timeZone: 'America/Bogota',
+  name: 'Medicamento de prueba', form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'PENDING', version: 1, updatedAt: '', ...over,
+});
+const serverElder = (elderId: string) => ({ elderId, displayName: 'Rosa', locale: 'es' as const, timeZone: 'America/Bogota', gender: 'FEMALE' as const, birthYear: null, notes: null, phone: null, loginId: null });
+
+function fakeApi(over: Partial<SyncApi> = {}): jest.Mocked<SyncApi> {
+  const meds: Medications = { configVersion: 1, timeZone: 'America/Bogota', medications: [] };
+  const api: SyncApi = {
+    getMe: async () => me(),
+    createElder: async () => ({ elderId: 'srv-elder', loginId: 'ABCDE12345', temporaryPassword: 'Temporal-1' }),
+    getElder: async (elderId) => serverElder(elderId),
+    updateElder: async (elderId) => serverElder(elderId),
+    getMedications: async () => meds,
+    saveMedication: async (_e, medId, input) => ({ ...input, medId, version: (input.version ?? 0) + 1, updatedAt: '' }),
+    deleteMedication: async () => undefined,
+    saveSchedule: async (_e, medId, schedId, input) => ({ ...input, medId, schedId, version: (input.version ?? 0) + 1, updatedAt: '', appliesFrom: TODAY }),
+    getOccurrences: async () => ({ timeZone: 'America/Bogota', today: TODAY, occurrences: [] }),
+    answerOccurrence: async (_e, occId, a) => occurrence({ occId, status: a.status, version: a.version + 1, answeredAt: a.answeredAt, answeredRole: 'ADMIN' }),
+    ...over,
+  };
+  for (const k of Object.keys(api) as (keyof SyncApi)[]) (api as unknown as Record<string, unknown>)[k] = jest.fn(api[k] as (...a: unknown[]) => unknown);
+  return api as jest.Mocked<SyncApi>;
+}
+
+let elderId: string;
+beforeEach(async () => {
+  elderId = (await seedRenderData()).id;
+});
+
+it('traduce el medicamento sin inventar nada y con "todos los días" como los siete', () => {
+  const med = seedMedication(elderId);
+  expect(toServerMedication(med)).toEqual({ name: 'Medicamento de prueba', form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE' });
+  expect(toServerSchedule(med)).toEqual({ times: ['00:00'], daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startDate: med.startDate });
+});
+
+it('posponer es solo de este celular: no se envía y sobrevive a la lectura', () => {
+  const snoozed = { ...fromOccurrence(occurrence()), status: 'snoozed' as const, snoozedTo: '08:10' } as never;
+  expect(toAnswer({ ...(snoozed as object), remote: { version: 1 } } as never)).toBeNull();
+  expect(fromOccurrence(occurrence(), snoozed)).toMatchObject({ status: 'snoozed', snoozedTo: '08:10' });
+  expect(fromOccurrence(occurrence({ status: 'TAKEN', answeredRole: 'SELF' }), snoozed)).toMatchObject({ status: 'taken', answeredBy: 'elder', snoozedTo: null });
+});
+
+it('sin red la persona y su medicamento esperan en la cola, y al volver se crean con el id del servidor', async () => {
+  seedMedication(elderId);
+  const offline = fakeApi({ createElder: async () => { throw new ApiError('NETWORK'); } });
+  expect((await push(offline, ctx())).stopped?.code).toBe('NETWORK');
+  expect(pendingForServer(testUser.id).length).toBeGreaterThan(0);
+
+  const created: unknown[] = [];
+  const api = fakeApi();
+  expect(await push(api, ctx({ onElderCreated: (c) => created.push(c) }))).toMatchObject({ stopped: null, conflicts: 0, rejected: [] });
+  expect(pendingForServer(testUser.id)).toHaveLength(0);
+  expect(created).toEqual([expect.objectContaining({ elderId: 'srv-elder', loginId: 'ABCDE12345', localId: elderId })]);
+  // Todo quedó bajo el id del servidor, también la persona activa de la cuenta.
+  expect(db.get('elders', elderId)).toBeUndefined();
+  expect(db.get('elders', 'srv-elder')?.remote).toEqual({ version: 1 });
+  expect(db.list('accounts', testUser.id)[0].activeElderId).toBe('srv-elder');
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  expect(api.saveMedication).toHaveBeenCalledWith('srv-elder', med.id, expect.not.objectContaining({ version: expect.anything() }));
+  expect(med.remote).toEqual({ version: 1, schedId: 'sched-1', schedVersion: 1 });
+});
+
+it('VERSION_CONFLICT: no se reenvía a ciegas; gana el servidor al releer', async () => {
+  const api = fakeApi();
+  seedMedication(elderId);
+  await push(api, ctx());
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  medicationActions.update(med.id, { name: 'Nombre que escribí aquí' });
+  api.saveMedication.mockRejectedValueOnce(new ApiError('VERSION_CONFLICT', 409));
+  expect(await push(api, ctx())).toMatchObject({ conflicts: 1, stopped: null });
+  expect(pendingForServer(testUser.id)).toHaveLength(0);
+
+  api.getMe.mockResolvedValue(me(LINKS));
+  api.getMedications.mockResolvedValue({ configVersion: 2, timeZone: 'America/Bogota', medications: [{ medId: med.id, name: 'Nombre de la otra persona', form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 5, updatedAt: '', schedules: [] }] });
+  await pull(api, ctx());
+  expect(db.get('medications', med.id)).toMatchObject({ name: 'Nombre de la otra persona', remote: { version: 5 } });
+});
+
+it('la lectura deja solo las tomas del servidor y una respuesta sin red se envía después', async () => {
+  const api = fakeApi();
+  seedMedication(elderId);
+  await push(api, ctx());
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  api.getMe.mockResolvedValue(me(LINKS));
+  api.getMedications.mockResolvedValue({ configVersion: 1, timeZone: 'America/Bogota', medications: [{ medId: med.id, name: med.name, form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 1, updatedAt: '', schedules: [] }] });
+  api.getOccurrences.mockResolvedValue({ timeZone: 'America/Bogota', today: TODAY, occurrences: [occurrence({ medId: med.id })] });
+  // Una toma generada en este celular antes del modo servidor (no existe allá).
+  db.insert('doses', { medicationId: med.id, date: TODAY, time: '08:00', status: 'pending', respondedAt: null, snoozedTo: null, snoozeCount: 0, answeredBy: null }, { userId: testUser.id, elderId: 'srv-elder' });
+  await push(api, ctx());
+
+  await pull(api, ctx());
+  expect(db.list('doses', testUser.id, 'srv-elder').map((d) => d.id)).toEqual(['occ-1']);
+
+  doseActions.confirm('occ-1');
+  api.answerOccurrence.mockRejectedValueOnce(new ApiError('TIMEOUT'));
+  expect((await push(api, ctx())).stopped?.code).toBe('TIMEOUT');
+  // Releer sin haber enviado no deshace lo marcado aquí.
+  await pull(api, ctx());
+  expect(db.get('doses', 'occ-1')?.status).toBe('taken');
+
+  await push(api, ctx());
+  expect(api.answerOccurrence).toHaveBeenLastCalledWith('srv-elder', 'occ-1', expect.objectContaining({ status: 'TAKEN', version: 1, answeredAt: expect.stringMatching(/Z$/) }));
+  expect(db.get('doses', 'occ-1')?.remote).toEqual({ version: 2 });
+});
+
+it('un rechazo que no se arregla repitiendo se descarta y se cuenta, sin atascar la cola', async () => {
+  const api = fakeApi({ updateElder: async () => { throw new ApiError('INVALID_BODY', 400); } });
+  expect((await push(api, ctx())).rejected).toEqual(['INVALID_BODY']);
+  expect(pendingForServer(testUser.id)).toHaveLength(0);
+});

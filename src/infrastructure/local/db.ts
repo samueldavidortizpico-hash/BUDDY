@@ -199,7 +199,7 @@ let authorResolver: () => string | null = () => null;
  * versión, el estado de sincronización ni el borrado lógico (para eso están `remove` y `restore`). Auditoría
  * 2026-11-10, SEC-02: antes `update` aceptaba un `Partial` del registro completo.
  */
-const PROTECTED = ['id', 'ownerUserId', 'elderId', 'createdBy', 'createdAt', 'updatedAt', 'deletedAt', 'syncStatus', 'version'] as const;
+const PROTECTED = ['id', 'ownerUserId', 'elderId', 'createdBy', 'createdAt', 'updatedAt', 'deletedAt', 'syncStatus', 'version', 'remote'] as const;
 export type Patch<K extends CollectionName> = Partial<Omit<Collections[K], (typeof PROTECTED)[number]>>;
 
 /** A quién pertenece un registro: lo único que la frontera necesita saber de él. */
@@ -353,6 +353,37 @@ export const db = {
   putMany<K extends CollectionName>(coll: K, records: Collections[K][]) {
     if (!records.length) return;
     useDb.setState((s) => ({ [coll]: { ...s[coll], ...Object.fromEntries(records.map((r) => [r.id, r])) } }) as Partial<DbState>);
+  },
+
+  /** Cambios ya enviados (o descartados) por la sincronización con el servidor. */
+  markSynced(entryIds: string[]) {
+    if (!entryIds.length) return;
+    const done = new Set(entryIds);
+    useDb.setState((s) => ({ changelog: s.changelog.map((c) => (done.has(c.id) ? { ...c, syncStatus: 'synced' as const } : c)) }));
+  },
+
+  /**
+   * El servidor le dio otro id a una persona creada en este celular (`POST /elders`): sus datos, la cuenta y la cola pasan
+   * al id nuevo. Contrato interno de la sincronización: no pasa por la frontera.
+   */
+  rekeyElder(from: string, to: string) {
+    useDb.setState((s) => {
+      const next: Partial<DbState> = {};
+      for (const c of COLLECTIONS) {
+        const table = s[c] as Record<string, SyncMeta>;
+        if (!Object.values(table).some((r) => r.elderId === from || r.id === from)) continue;
+        next[c] = Object.fromEntries(
+          Object.values(table).map((r) => {
+            const moved = { ...r, ...(r.elderId === from ? { elderId: to } : {}), ...(r.id === from ? { id: to } : {}) } as SyncMeta & { activeElderId?: string | null };
+            if (moved.activeElderId === from) moved.activeElderId = to;
+            return [moved.id, moved];
+          }),
+        ) as never;
+      }
+      const accounts = (next.accounts ?? s.accounts) as Record<string, Collections['accounts']>;
+      next.accounts = Object.fromEntries(Object.entries(accounts).map(([id, a]) => [id, a.activeElderId === from ? { ...a, activeElderId: to } : a]));
+      return { ...next, changelog: s.changelog.map((c) => (c.entityId === from ? { ...c, entityId: to } : c)), handoff: s.handoff?.elderId === from ? { ...s.handoff, elderId: to } : s.handoff };
+    });
   },
 
   /** Borra físicamente todos los datos de la cuenta conectada (restablecer). Solo su administrador. */

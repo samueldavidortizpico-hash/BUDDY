@@ -24,6 +24,16 @@ export interface SyncMeta {
   syncStatus: SyncStatus;
   /** Versión del registro (sube en cada cambio): base de la resolución de conflictos del SyncEngine. */
   version?: number;
+  /** Ya existe en el servidor (modo servidor, `src/sync`). Lo escribe solo la sincronización. */
+  remote?: RemoteRef;
+}
+
+/** Versiones que dio el servidor: se devuelven al escribir para que detecte cambios de otra persona (`VERSION_CONFLICT`). */
+export interface RemoteRef {
+  version: number;
+  /** Medicamentos: su horario en el servidor (uno por medicamento). */
+  schedId?: string;
+  schedVersion?: number;
 }
 
 /** V4.3: `nurse` = enfermera o cuidadora invitada por el administrador (plan Salud). */

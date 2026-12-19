@@ -1,3 +1,5 @@
+import { BACKEND_CONFIG } from './env';
+
 /**
  * Interruptores de funciones (V3.0, docs/PRODUCTO.md). Encendido: el Núcleo y el Valor añadido ya construido. Apagado y
  * fuera de la navegación principal: lo de Futuro. El código apagado se conserva (no se borra) para retomarlo.
@@ -24,9 +26,12 @@
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
  * - `displacedDevice`: si los avisos del adulto mayor pasaron a otro celular (`activeDevice` en `GET /me`, contrato 0.9.0),
  *   este los cancela y muestra "Los recordatorios suenan en otro celular". Apagada, suenan los dos.
+ * - `serverData`: modo servidor (`EXPO_PUBLIC_BACKEND=aws`). El servidor manda; la base local cifrada es su caché y su cola de
+ *   envíos (`src/sync`). Las tomas las genera el servidor, no el celular. Apagada (`local`): todo vive en este teléfono.
  * Zonas seguras e IA conversacional real no tienen código todavía.
  */
 export const FEATURES = {
+  serverData: BACKEND_CONFIG.backend === 'aws',
   level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
   foodAnalysis: false,
   watch: false,

@@ -2,6 +2,7 @@
  * Casos de uso del cuidado diario: medicamentos, tomas, existencias, avisos y respuestas del adulto mayor.
  * Los avisos son idempotentes: no se repite uno pendiente del mismo tipo para el mismo registro.
  */
+import { FEATURES } from '@/config/features';
 import { reviewMedication, type ReviewFinding } from '@/domain/review';
 import { displayStatus, dueForReview, escalationOf, missingDoses, snoozeTarget, timesOn } from '@/domain/schedule';
 import { afterDose, afterPurchase, estimateStock } from '@/domain/stock';
@@ -250,8 +251,9 @@ function answerDose(doseId: string, status: 'taken' | 'skipped') {
 }
 
 export const doseActions = {
-  /** Crea las tomas de hoy que falten para la persona. */
+  /** Crea las tomas de hoy que falten para la persona. En modo servidor las crea el servidor (`src/sync`). */
   sync(elderId: string, now: Date) {
+    if (FEATURES.serverData) return;
     const userId = currentUserId();
     const date = toISODate(now);
     const meds = db.list('medications', userId, elderId);

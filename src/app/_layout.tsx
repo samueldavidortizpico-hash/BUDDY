@@ -19,6 +19,7 @@ import { BACKEND_CONFIG } from '@/config/env';
 import { BootScreen } from '@/features/boot/boot-screen';
 import { db, useOpenFailure } from '@/infrastructure/local/db';
 import { startOver, startSession, useSession } from '@/state/session';
+import { startServerSync } from '@/sync';
 import { motion } from '@/theme';
 import { ThemeProvider, useAppearanceStore, useTheme } from '@/theme/provider';
 
@@ -56,6 +57,8 @@ export default function RootLayout() {
   useEffect(() => {
     if (dbReady) startSession();
   }, [dbReady]);
+  // Modo servidor: envía la cola y relee (src/sync). En modo local no hace nada.
+  useEffect(() => (dbReady ? startServerSync() : undefined), [dbReady]);
 
   // Tareas REALES del arranque (la portada muestra su avance). Si la fuente falla, se sigue con la del sistema.
   const done = { appearance: appearanceReady, fonts: fontsLoaded || !!fontError, data: dbReady, session: session !== 'loading' };
