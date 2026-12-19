@@ -98,6 +98,7 @@ describe('bloqueos amables y desbloqueos por plan', () => {
     setPlan('free');
     await ui(<Health />);
     expect(screen.queryByText(strings.health.historyLockedTitle)).toBeNull();
+    expect(screen.queryByText(strings.health.watchPlus)).toBeNull(); // el reloj no existe todavía: no se vende
     await fireEvent.press(screen.getByRole('tab', { name: strings.health.periods.week }));
     expect(screen.getByText(strings.health.historyLockedTitle)).toBeTruthy();
   });

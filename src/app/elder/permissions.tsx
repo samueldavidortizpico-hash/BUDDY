@@ -9,6 +9,7 @@ import { Card } from '@/components/card';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { FEATURES } from '@/config/features';
 import { ElderLocation } from '@/features/elder/location';
 import { notificationPermission, type PermissionState } from '@/infrastructure/notifications';
 import { db, useDb } from '@/infrastructure/local/db';
@@ -89,7 +90,7 @@ export default function ElderPermissionsScreen() {
             <Button label={permission === 'denied' ? P.openSettings : P.enable} size="elder" loading={busy} onPress={permission === 'denied' ? () => { void Linking.openSettings(); } : enable} />
           )}
         </Card>
-        <Card style={styles.card}>
+        {FEATURES.location ? <Card style={styles.card}>
           <View style={styles.head}>
             <IconTile icon="location" domain="activity" />
             <View style={styles.flex}>
@@ -98,7 +99,7 @@ export default function ElderPermissionsScreen() {
             </View>
           </View>
           <ElderLocation elder={elder} caregiver={caregiver} preview={false} />
-        </Card>
+        </Card> : null}
         <Card style={styles.card}>
           <View style={styles.head}>
             <IconTile icon="camera" domain="mood" />

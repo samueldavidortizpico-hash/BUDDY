@@ -8,6 +8,9 @@
  *   contraindicaciones por condición (nivel 3) no existen hasta la Fase 7.
  * - `foodAnalysis`: evaluador de etiquetas nutricionales (nutrición, Futuro).
  * - `watch`: reloj y datos de salud del reloj (Futuro).
+ * - `location`: pestaña Ubicación, permiso del teléfono y registro de posiciones. APAGADA en la V1 (decisión 2026-12-15). Para
+ *   encenderla hay que cambiar también `app.json`, que hoy bloquea el permiso en Android y quita sus textos en iPhone
+ *   (`src/__tests__/integration/sin-ubicacion.test.tsx` falla si vuelve a un build), y la política de privacidad.
  * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore
  *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
  *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
@@ -27,6 +30,7 @@ export const FEATURES = {
   level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
   foodAnalysis: false,
   watch: false,
+  location: false,
   paidPlans: false,
   displacedDevice: true,
   encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),

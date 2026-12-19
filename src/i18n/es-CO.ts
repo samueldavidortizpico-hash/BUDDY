@@ -712,7 +712,7 @@ export const esCO = {
   },
   elderOptions: {
     permissions: 'Permisos',
-    permissionsHint: 'Avisos, ubicación y cámara de este celular',
+    permissionsHint: 'Avisos y cámara de este celular',
     adminHint: 'Con la contraseña de la cuenta del administrador',
     look: 'Tamaño de letra y apariencia',
     lookHint: 'Solo cambia cómo se ve BUDDY. Tu rutina la organiza tu familia.',
@@ -923,8 +923,7 @@ export const esCO = {
     addPerson: 'Agregar otra persona',
     active: 'Activa',
     makeActive: 'Ver a esta persona',
-    devicesBody: 'Relojes y sensores llegarán con la versión instalable. Esta app guarda los datos en este teléfono.',
-    watchSoon: 'Pronto: reloj y datos de salud del reloj.',
+    devicesBody: 'Esta app guarda los datos en este teléfono.',
     escalation: {
       title: 'Aviso escalonado de cada toma',
       body: (name: string) => `A la hora, BUDDY le avisa a ${name}. Si no responde, le avisa otra vez y, si sigue sin responder, la toma queda "sin confirmar" y aparece una alerta en BUDDY para que llames.`,
@@ -1087,6 +1086,7 @@ export const esCO = {
   location: {
     title: (n: string) => `Dónde está ${n}`,
     open: (n: string) => `Ver dónde está ${n}`,
+    off: 'Esta versión de BUDDY no muestra la ubicación.',
     last: (ago: string, time: string) => `Última ubicación: ${ago} (${time})`,
     accuracy: (m: number) => `Precisión aproximada: ${m} m`,
     stale: 'Esta ubicación puede estar desactualizada: solo se actualiza mientras BUDDY está abierto en su teléfono.',
