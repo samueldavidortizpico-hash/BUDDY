@@ -95,6 +95,17 @@ export interface StatusStyle {
   muted: string;
 }
 
+/**
+ * Presentación de la primera apertura (V4.4): fondo de la pantalla, degradado de 3 paradas de la tarjeta de la
+ * ilustración (150°), color de la etiqueta (≥ 4,5:1 sobre `bg`) y color RGB de la sombra de la tarjeta.
+ */
+export interface IntroSlide {
+  bg: string;
+  card: Gradient;
+  eyebrow: string;
+  glow: string;
+}
+
 export interface Theme {
   name: ThemeName;
   dark: boolean;
@@ -107,6 +118,8 @@ export interface Theme {
   tiles: Record<Domain | 'petrol' | 'slate', Tile>;
   status: Record<StatusKind, StatusStyle>;
   gradients: { primary: Gradient; coral: Gradient; welcome: Gradient; screen: Gradient; plus: Gradient };
+  /** Las cuatro presentaciones, en orden: Compañía, Cuidado diario, Bienestar, Familia. */
+  intro: readonly [IntroSlide, IntroSlide, IntroSlide, IntroSlide];
   /** V5: degradados luminosos por tono para acciones de dominio (Button variant="solid"); texto `onBright` ≥ 4,5:1. */
   bright: Record<Tone, Gradient>;
   onBright: string;
@@ -340,6 +353,22 @@ function softTheme(name: 'light' | 'dark'): Theme {
       // V5: Plus gana una parada índigo (premium) antes del turquesa.
       plus: p(['#1F2A6B', '#16527A', '#1FA9A0'], ['#151B45', '#123D5A', '#1B8C86']),
     },
+    // Claro: boceto docs/referencias/onboarding-login (Paso1–4). Oscuro: noche azul con tinte leve; tarjetas azul,
+    // índigo y vino (sin verde en la base).
+    intro: p(
+      [
+        { bg: '#EAF7F4', card: ['#4FD1BE', '#A6EDE2', '#D6CCFA'], eyebrow: '#0B7A73', glow: '79, 209, 190' },
+        { bg: '#ECF3FD', card: ['#6FAEF7', '#BBD9FC', '#FFD9C8'], eyebrow: '#1E5AA8', glow: '111, 174, 247' },
+        { bg: '#F3EFFD', card: ['#A98BF0', '#DCCDFA', '#FFCFC0'], eyebrow: '#6A44C2', glow: '169, 139, 240' },
+        { bg: '#FDF2EC', card: ['#FFA587', '#FFDCCB', '#BDEDE2'], eyebrow: '#B4462B', glow: '255, 165, 135' },
+      ] as const,
+      [
+        { bg: '#0C1828', card: ['#16365A', '#1F3F6E', '#33306A'], eyebrow: '#7CC2FF', glow: '0, 0, 0' },
+        { bg: '#0C172A', card: ['#173462', '#1E3C70', '#4A3045'], eyebrow: '#7CC2FF', glow: '0, 0, 0' },
+        { bg: '#11152A', card: ['#2E2660', '#3A2E6E', '#4E2B3A'], eyebrow: '#A99DFF', glow: '0, 0, 0' },
+        { bg: '#17151F', card: ['#4E2C36', '#3A2C42', '#1C3557'], eyebrow: '#FF9C8A', glow: '0, 0, 0' },
+      ] as const,
+    ),
     bright: {
       mint: ['#7BE3C4', '#3CCBA0'],
       coral: ['#FFB3A4', '#FF8571'],
@@ -381,6 +410,7 @@ function hcTheme(name: 'hcLight' | 'hcDark'): Theme {
   const green = dark ? '#6BFFB0' : '#006B3C';
   const red = dark ? '#FF8A80' : '#B00020';
   const flat = (x: string): Gradient => [x, x];
+  const intro: IntroSlide = { bg, card: flat(bg), eyebrow: fg, glow: '0, 0, 0' };
   const c: Palette = {
     bg,
     surface: bg,
@@ -455,6 +485,7 @@ function hcTheme(name: 'hcLight' | 'hcDark'): Theme {
     tiles: Object.fromEntries((['water', 'medication', 'mood', 'sleep', 'activity', 'food', 'contact', 'followUp', 'petrol', 'slate'] as const).map((k) => [k, { bg, fg, gradient: flat(bg) }])) as Theme['tiles'],
     status: Object.fromEntries((['ok', 'attention', 'action', 'none'] as const).map((k) => [k, { bg, border: fg, accent: k === 'action' ? red : k === 'ok' ? green : fg, text: fg, muted: fg }])) as Theme['status'],
     gradients: { primary: flat(fg), coral: flat(fg), welcome: flat(bg), screen: flat(bg), plus: flat(bg) },
+    intro: [intro, intro, intro, intro],
     bright: Object.fromEntries((['mint', 'coral', 'lavender', 'sky', 'yellow', 'red', 'petrol', 'slate'] as const).map((k) => [k, flat(fg)])) as Theme['bright'],
     onBright: bg,
     shadow: {
