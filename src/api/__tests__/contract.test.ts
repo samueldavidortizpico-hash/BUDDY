@@ -39,3 +39,7 @@ it('la app conoce exactamente los códigos de error del contrato', () => {
   const codes = (block?.[1] ?? block?.[2] ?? '').match(/[A-Z_]{3,}/g) ?? [];
   expect([...codes].sort()).toEqual([...SERVER_ERROR_CODES].sort());
 });
+
+it('la app conoce las 47 rutas del contrato', () => {
+  expect([...declared].filter((r) => !Object.values(ROUTES).includes(r as never))).toEqual([]);
+});
