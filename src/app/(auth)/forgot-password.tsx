@@ -7,6 +7,7 @@ import { Button } from '@/components/button';
 import { SuccessBurst } from '@/components/feedback';
 import { Field } from '@/components/forms';
 import { Icon } from '@/components/icon';
+import { FEATURES } from '@/config/features';
 import { isAcceptablePassword, isValidEmail, passwordStrength } from '@/domain/validation';
 import { AuthShell } from '@/features/auth/auth-shell';
 import { StrengthMeter } from '@/features/auth/strength-meter';
@@ -41,7 +42,8 @@ export default function ForgotPassword() {
     setBusy(true);
     try {
       const result = await sessionActions.resetPassword(email);
-      setStep(result.sent ? 'sent' : 'code');
+      // Con servidor llega un código por correo y se sigue aquí mismo.
+      setStep(result.sent && !FEATURES.serverData ? 'sent' : 'code');
     } catch {
       setError(A.errors.unknown);
     } finally {
@@ -70,7 +72,7 @@ export default function ForgotPassword() {
   return (
     <AuthShell tagline={A.tagline.caregiver} back="/sign-in">
       {step === 'sent' || step === 'done' ? (
-        <SuccessBurst icon={step === 'sent' ? 'mail' : 'check'} title={step === 'sent' ? A.forgotSent : A.forgotDone} text={step === 'sent' ? F.sent : A.forgotDoneBody}>
+        <SuccessBurst icon={step === 'sent' ? 'mail' : 'check'} title={step === 'sent' ? A.forgotSent : A.forgotDone} text={step === 'sent' ? F.sent : FEATURES.serverData ? F.serverDone : A.forgotDoneBody}>
           {backToSignIn}
         </SuccessBurst>
       ) : (
@@ -79,7 +81,7 @@ export default function ForgotPassword() {
             {step === 'email' ? F.title : A.forgotCodeTitle}
           </AppText>
           <AppText variant="secondary" color={t.c.muted}>
-            {step === 'email' ? F.body : A.forgotCodeBody}
+            {step === 'email' ? F.body : FEATURES.serverData ? F.serverCodeBody : A.forgotCodeBody}
           </AppText>
           {step === 'email' ? (
             <Field
@@ -118,7 +120,7 @@ export default function ForgotPassword() {
             </>
           )}
           <Button label={step === 'email' ? A.forgotContinue : A.forgotChange} loading={busy} onPress={step === 'email' ? send : change} />
-          {step === 'code' ? (
+          {step === 'code' && !FEATURES.serverData ? (
             <AppText variant="caption" color={t.c.muted}>
               {F.localMessage}
             </AppText>

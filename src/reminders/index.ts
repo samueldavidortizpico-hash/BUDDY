@@ -11,7 +11,7 @@
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
-import { deviceId, getMe, getOccurrences, isApiError, onWrite, registerDevice, type ApiErrorCode, type Occurrence } from '@/api';
+import { deviceId, getMe, getOccurrences, heartbeat, isApiError, onWrite, registerDevice, type ApiErrorCode, type Occurrence } from '@/api';
 import { authService } from '@/auth/instance';
 import { secureKeys } from '@/auth/secure-store';
 import type { SignedIn } from '@/auth/service';
@@ -88,7 +88,10 @@ async function sync(): Promise<void> {
     if (muted) await secureKeys.removeItem(MUTED_KEY).catch(() => undefined);
   }
 
-  if ((await notificationPermission(false)) !== 'granted') return set({ status: 'no_permission' });
+  const permission = await notificationPermission(false);
+  // Latido: al abrir, al volver y cada revisión (el servidor guarda uno por hora). Solo cuenta el del celular activo.
+  if (permission !== 'unsupported') void deviceId().then((id) => heartbeat(id, permission === 'granted')).catch(() => undefined);
+  if (permission !== 'granted') return set({ status: 'no_permission' });
 
   let doses: Occurrence[] | null = null;
   let error: ReminderState['error'] = null;

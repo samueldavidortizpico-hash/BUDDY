@@ -5,9 +5,10 @@
  */
 import { waitFor } from '@testing-library/react-native';
 
+const mockFlag = { encrypted: true };
 jest.mock('@/config/features', () => {
   const real = jest.requireActual('@/config/features');
-  return { ...real, FEATURES: { ...real.FEATURES, encryptedStorage: true } };
+  return { ...real, FEATURES: { ...real.FEATURES, encryptedStorage: mockFlag.encrypted } };
 });
 
 const mockFiles = new Map<string, string>();
@@ -137,6 +138,54 @@ it('empezar de nuevo: aparta el archivo idéntico, cierra la sesión y lo nuevo 
   expect([...mockFiles.values()].join()).not.toContain('Metformina');
   expect(JSON.stringify((await boot()).useDb.getState().drafts)).toContain('Metformina');
   expect(aside()).toHaveLength(1);
+});
+
+it('datos alterados: empezar de nuevo aparta el archivo tal como estaba y lo nuevo se guarda cifrado', async () => {
+  const raw = Buffer.from(mockFiles.get('buddy.db.enc')!, 'base64');
+  raw[20] ^= 0xff;
+  const altered = raw.toString('base64');
+  mockFiles.set('buddy.db.enc', altered);
+  const app = await boot();
+  expect(app.useOpenFailure.getState().kind).toBe('tampered');
+  await app.startOver();
+  expect(app.db.isReady()).toBe(true);
+  expect(aside().map((k) => mockFiles.get(k))).toEqual([altered]);
+  await app.startSession();
+  expect(app.useSession.getState().status).toBe('signedOut');
+  const user = await signUp(app, 'eva@example.test');
+  app.db.setDraft(user.id, 'nota', '[PRUEBA] Metformina');
+  await settle();
+  expect([...mockFiles.values()].join()).not.toContain('Metformina');
+  expect(JSON.stringify((await boot()).useDb.getState().drafts)).toContain('Metformina');
+});
+
+describe('aunque la bandera de cifrado llegue apagada', () => {
+  const runtime = globalThis as unknown as { __DEV__: boolean };
+  const note = async () => {
+    mockFiles.clear();
+    mockKeychain.items.clear();
+    const app = await boot();
+    await app.startSession();
+    const user = await signUp(app, 'leo@example.test');
+    app.db.setDraft(user.id, 'nota', '[PRUEBA] Enalapril');
+    expect(app.db.draft(user.id, 'nota')).toContain('Enalapril'); // de verdad se escribió
+    await settle();
+    return [...mockFiles.values()].join();
+  };
+  beforeEach(() => { mockFlag.encrypted = false; });
+  afterEach(() => { mockFlag.encrypted = true; runtime.__DEV__ = true; });
+
+  it('en producción la base se abre y se guarda cifrada, con su nombre de siempre', async () => {
+    runtime.__DEV__ = false;
+    expect(await note()).not.toContain('Enalapril');
+    expect(mockFiles.has('buddy.db.enc')).toBe(true);
+    expect(mockFiles.has('buddy.db.dev')).toBe(false);
+  });
+
+  it('control: en desarrollo sí la abre sin cifrar, en otra base', async () => {
+    expect(await note()).toContain('Enalapril');
+    expect([...mockFiles.keys()]).toEqual(['buddy.db.dev']);
+  });
 });
 
 it('eliminar la cuenta borra también lo apartado; con la contraseña mal, no borra nada', async () => {

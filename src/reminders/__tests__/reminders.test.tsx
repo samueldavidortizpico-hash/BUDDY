@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 
-import { ApiError, deviceId, getMe, getOccurrences, registerDevice, type Occurrence } from '@/api';
+import { ApiError, deviceId, getMe, getOccurrences, heartbeat, registerDevice, type Occurrence } from '@/api';
 import type { SessionState } from '@/auth/service';
 import { FEATURES } from '@/config/features';
 import { applyPlan, clearScheduled } from '@/infrastructure/notifications';
@@ -15,7 +15,7 @@ import ReminderGate from '../reminder-gate';
 const mockWrite = new Set<() => void>();
 jest.mock('@/api', () => {
   const errors = jest.requireActual<object>('@/api/errors');
-  return { ...errors, deviceId: jest.fn(), getMe: jest.fn(), getOccurrences: jest.fn(), registerDevice: jest.fn(async () => 'registered'), onWrite: (l: () => void) => (mockWrite.add(l), () => mockWrite.delete(l)) };
+  return { ...errors, deviceId: jest.fn(), getMe: jest.fn(), getOccurrences: jest.fn(), heartbeat: jest.fn(async () => undefined), registerDevice: jest.fn(async () => 'registered'), onWrite: (l: () => void) => (mockWrite.add(l), () => mockWrite.delete(l)) };
 });
 const mockAuth = { state: { status: 'loading' } as SessionState, listeners: new Set<() => void>() };
 jest.mock('@/auth/instance', () => ({
@@ -77,8 +77,9 @@ it('programa por instante exacto, sin el nombre del medicamento, y el último pi
   await syncReminders();
   expect(read).toHaveBeenCalledWith('mayor-1', '2026-12-13', '2026-12-21');
   expect(doses().map((n) => n.trigger)).toEqual([
-    { type: 'date', date: new Date(NOW + HOUR), channelId: 'medicamentos' },
-    { type: 'date', date: new Date(NOW + 9 * HOUR), channelId: 'medicamentos' },
+    // Como alarma en Android: el ahorro de batería no la retrasa (sin el permiso, la librería cae sola a la normal).
+    { type: 'date', date: new Date(NOW + HOUR), channelId: 'medicamentos', delivery: 'alarmClock' },
+    { type: 'date', date: new Date(NOW + 9 * HOUR), channelId: 'medicamentos', delivery: 'alarmClock' },
   ]);
   expect(JSON.stringify(doses())).not.toContain('Pastilla');
   expect(doses()[0].content.body).not.toContain('siga');
@@ -299,6 +300,16 @@ describe('celular desplazado', () => {
     await syncReminders();
     expect(registerDevice).toHaveBeenCalledWith({ takeOver: true });
     expect(useReminders.getState()).toMatchObject({ status: 'scheduled', count: 1 });
+  });
+
+  it('el celular activo envía el latido con el estado real del permiso de avisos, también sin permiso', async () => {
+    active(THIS);
+    jest.mocked(heartbeat).mockClear();
+    await syncReminders();
+    await waitFor(() => expect(heartbeat).toHaveBeenLastCalledWith(THIS, true));
+    jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ granted: false, canAskAgain: true } as never);
+    await syncReminders();
+    await waitFor(() => expect(heartbeat).toHaveBeenLastCalledWith(THIS, false));
   });
 
   it('sin permiso no se registra aunque no haya ninguno', async () => {

@@ -49,7 +49,7 @@ export interface BootScreenProps {
   failure?: OpenFailure | null;
   onDone: () => void;
   onRetry: () => void;
-  /** Clave perdida: aparta lo guardado (sin borrarlo) y abre vacío. Si rechaza, no cambió nada. */
+  /** Clave perdida o datos alterados: aparta lo guardado (sin borrarlo) y abre vacío. Si rechaza, no cambió nada. */
   onStartOver: () => Promise<void>;
 }
 
@@ -60,6 +60,8 @@ export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver 
   const view = bootView(done, elapsed, failure);
   const ready = view.kind === 'ready';
   const reason = view.kind === 'failed' ? view.reason : null;
+  // Reintentar no devuelve una clave perdida; con los datos alterados se ofrecen las dos salidas.
+  const canStartOver = reason === 'key_lost' || reason === 'tampered';
   const [asking, setAsking] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState(false);
@@ -82,7 +84,7 @@ export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver 
   const fade = useSharedValue(1);
 
   useEffect(() => {
-    enter.set(reduce ? 1 : withSpring(1, { damping: 11, stiffness: 140, mass: 0.8 }));
+    enter.set(reduce ? 1 : withSpring(1, { damping: 20, stiffness: 140, mass: 0.8, overshootClamping: true }));
   }, [reduce, enter]);
 
   const target = view.kind === 'loading' ? view.progress : 1;
@@ -138,7 +140,7 @@ export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver 
         <Sparkle key={i} spec={p} still={reduce} index={i} />
       ))}
 
-      {reason === 'key_lost' && asking ? (
+      {canStartOver && asking ? (
         // Ocupa toda la portada y se desplaza: con la letra al máximo, el texto y los dos botones siguen a la vista.
         <ScrollView contentContainerStyle={styles.ask}>
           <Text style={styles.askTitle} accessibilityRole="header">{START_OVER.title}</Text>
@@ -170,11 +172,8 @@ export function BootScreen({ done, failure = null, onDone, onRetry, onStartOver 
             {view.kind === 'failed' ? (
               <View style={styles.failed} accessibilityRole="alert">
                 <Text style={styles.message}>{FAIL_TEXT[view.reason]}</Text>
-                {view.reason === 'key_lost' ? (
-                  <Button label={START_OVER.action} icon="arrow" variant="white" onPress={() => setAsking(true)} />
-                ) : (
-                  <Button label="Reintentar" icon="arrow" variant="white" onPress={retry} />
-                )}
+                {reason === 'key_lost' ? null : <Button label="Reintentar" icon="arrow" variant="white" onPress={retry} />}
+                {canStartOver ? <Button label={START_OVER.action} icon={reason === 'key_lost' ? 'arrow' : undefined} variant={reason === 'key_lost' ? 'white' : 'ghost'} onPress={() => setAsking(true)} /> : null}
               </View>
             ) : (
               <>

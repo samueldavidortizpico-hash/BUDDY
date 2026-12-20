@@ -6,7 +6,9 @@ import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Field } from '@/components/forms';
 import { Icon } from '@/components/icon';
-import { AuthError, dataOwnerId } from '@/domain/auth';
+import { normalizeLoginId } from '@/auth/login-id';
+import { FEATURES } from '@/config/features';
+import { AuthError, dataOwnerId, type AuthUser } from '@/domain/auth';
 import type { Role } from '@/domain/types';
 import { isValidEmail } from '@/domain/validation';
 import { AuthShell } from '@/features/auth/auth-shell';
@@ -39,30 +41,93 @@ export default function SignIn() {
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const wait = useCountdown(lockedUntil);
   const locked = wait > 0;
+  // Con servidor, el adulto mayor entra con el código de acceso que le dio su familiar, no con un correo.
+  const withCode = FEATURES.serverData && roleKey === 'elder';
+  const idValid = withCode ? /^[0-9a-z]{10}$/.test(normalizeLoginId(email)) : isValidEmail(email);
+  /** Primer inicio del adulto mayor: crear su contraseña. */
+  const [newPassword, setNewPassword] = useState<string | null>(null);
+
+  const enter = (user: AuthUser) => {
+    successHaptic();
+    setBusy(false);
+    setDone(true);
+    const owner = dataOwnerId(user);
+    const hasElder = db.list('elders', owner).some((e) => e.setupDone);
+    // Check de éxito breve antes de entrar.
+    setTimeout(() => router.replace(homeHrefFor(owner, hasElder, false, user.role)), SUCCESS_MS);
+  };
+
+  const fail = (e: unknown) => {
+    warningHaptic();
+    setBusy(false);
+    if (e instanceof AuthError && e.code === 'locked' && e.retryAfterMs) setLockedUntil(Date.now() + e.retryAfterMs);
+    setError(e instanceof AuthError ? e.message : A.errors.unknown);
+  };
+
+  const saveNewPassword = async () => {
+    if (!newPassword || newPassword.length < 8) return setFieldErrors({ password: A.errors.weak });
+    setFieldErrors({});
+    setError(null);
+    setBusy(true);
+    try {
+      enter(await sessionActions.completeNewPassword(newPassword));
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   const submit = async () => {
     if (locked) return;
-    const fe = { email: isValidEmail(email) ? undefined : A.errors.email, password: password ? undefined : A.errors.required };
+    const fe = { email: idValid ? undefined : withCode ? A.errors.loginId : A.errors.email, password: password ? undefined : A.errors.required };
     setFieldErrors(fe);
     setError(null);
     if (fe.email || fe.password) return;
     setBusy(true);
     try {
-      const user = await sessionActions.signIn({ email, password, role });
-      successHaptic();
-      setBusy(false);
-      setDone(true);
-      const owner = dataOwnerId(user);
-      const hasElder = db.list('elders', owner).some((e) => e.setupDone);
-      // Check de éxito breve antes de entrar.
-      setTimeout(() => router.replace(homeHrefFor(owner, hasElder, false, user.role)), SUCCESS_MS);
+      enter(await sessionActions.signIn({ email, password, role }));
     } catch (e) {
-      warningHaptic();
-      setBusy(false);
-      if (e instanceof AuthError && e.code === 'locked' && e.retryAfterMs) setLockedUntil(Date.now() + e.retryAfterMs);
-      setError(e instanceof AuthError ? e.message : A.errors.unknown);
+      if (e instanceof AuthError && e.code === 'new_password') {
+        setBusy(false);
+        setPassword('');
+        setNewPassword('');
+        setError(e.message);
+        return;
+      }
+      fail(e);
     }
   };
+
+  if (newPassword !== null) {
+    return (
+      <AuthShell tagline={A.tagline[roleKey]} footer={<LegalFooter />}>
+        <AppText variant="h1" accessibilityRole="header">
+          {A.newPassword.title}
+        </AppText>
+        <AppText variant="body" color={t.c.muted}>
+          {A.newPassword.body}
+        </AppText>
+        <Field
+          label={A.newPassword.label}
+          value={newPassword}
+          onChangeText={setNewPassword}
+          secure
+          autoCapitalize="none"
+          autoComplete="new-password"
+          textContentType="newPassword"
+          icon="lock"
+          error={fieldErrors.password}
+          returnKeyType="go"
+          onSubmitEditing={saveNewPassword}
+        />
+        {error ? (
+          <AppText variant="secondaryStrong" color={t.c.text} accessibilityLiveRegion="polite">
+            {error}
+          </AppText>
+        ) : null}
+        <Button label={A.newPassword.save} loading={busy} success={done} onPress={saveNewPassword} size="elder" />
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell tagline={A.tagline[roleKey]} footer={<LegalFooter />}>
@@ -86,25 +151,25 @@ export default function SignIn() {
       </Pressable>
       {roleKey === 'elder' ? (
         <AppText variant="secondary" color={t.c.muted}>
-          {A.roles.elderNote}
+          {withCode ? A.roles.elderCodeNote : A.roles.elderNote}
         </AppText>
       ) : null}
 
       <Field
-        label={A.email}
+        label={withCode ? A.loginId : A.email}
         value={email}
         onChangeText={(v) => {
           setEmail(v);
           if (fieldErrors.email) setFieldErrors((f) => ({ ...f, email: undefined }));
         }}
         onClear={() => setEmail('')}
-        valid={isValidEmail(email)}
-        placeholder={A.emailPlaceholder}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        autoComplete="email"
+        valid={idValid}
+        placeholder={withCode ? A.loginIdPlaceholder : A.emailPlaceholder}
+        keyboardType={withCode ? 'default' : 'email-address'}
+        autoCapitalize={withCode ? 'characters' : 'none'}
+        autoComplete={withCode ? 'off' : 'email'}
         textContentType="username"
-        icon="mail"
+        icon={withCode ? 'lock' : 'mail'}
         error={fieldErrors.email}
         returnKeyType="next"
       />

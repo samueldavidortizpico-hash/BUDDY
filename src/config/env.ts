@@ -76,3 +76,9 @@ export const BACKEND_CONFIG: BackendConfig = parseBackendConfig({
   caregiverClientId: process.env.EXPO_PUBLIC_COGNITO_CAREGIVER_CLIENT_ID,
   elderClientId: process.env.EXPO_PUBLIC_COGNITO_ELDER_CLIENT_ID,
 });
+
+/**
+ * Política de privacidad publicada (https). Vacía hasta tenerla: Ajustes muestra la versión dentro de la app y
+ * `docs/PUBLICACION.md` la marca como pendiente para las tiendas.
+ */
+export const PRIVACY_URL: string | null = HTTPS_URL.test(process.env.EXPO_PUBLIC_PRIVACY_URL ?? '') ? (process.env.EXPO_PUBLIC_PRIVACY_URL as string) : null;

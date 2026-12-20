@@ -15,6 +15,8 @@ import { strings } from '@/i18n';
 import { locationActions } from '@/state/location';
 import { RenderProviders, handPhoneTo, seedRenderData, testUser } from '@/testing/render-fixtures';
 
+// La ubicación está apagada en la V1 (FEATURES.location); estas pruebas cubren el código que se conserva.
+jest.mock('@/config/features', () => ({ FEATURES: { ...jest.requireActual('@/config/features').FEATURES, location: true } }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true, replace: jest.fn() }),
   useIsFocused: () => true,

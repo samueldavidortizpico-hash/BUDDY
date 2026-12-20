@@ -2,10 +2,12 @@ import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useEffect, useState } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
+import { PRIVACY_URL } from '@/config/env';
 import { FEATURES } from '@/config/features';
+import { ServerAccountData } from '@/features/account/server-account';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ConfirmDialog, useToast } from '@/components/feedback';
@@ -384,8 +386,8 @@ function Devices() {
         <Icon name="phone" color={t.ink.mint} />
         <AppText variant="bodyStrong" style={s.flex}>{S.thisDevice}</AppText>
       </Card>
-      <AppText variant="secondary" color={t.c.muted}>{S.devicesBody}</AppText>
-      {FEATURES.watch ? <Button label={strings.health.watch} icon="watch" variant="ghost" size="md" onPress={() => router.push('/health/watch' as Href)} /> : <AppText variant="caption" color={t.c.muted}>{S.watchSoon}</AppText>}
+      <AppText variant="secondary" color={t.c.muted}>{FEATURES.serverData ? S.devicesBodyServer : S.devicesBody}</AppText>
+      {FEATURES.watch ? <Button label={strings.health.watch} icon="watch" variant="ghost" size="md" onPress={() => router.push('/health/watch' as Href)} /> : null}
     </View>
   );
 }
@@ -393,24 +395,38 @@ function Devices() {
 // ── Legal y permisos ─────────────────────────────────────────
 function Legal() {
   const router = useRouter();
-  const toast = useToast();
-  const t = useTheme();
   const s = useStyles();
   const account = useAccount();
   const userId = useSession((x) => x.user?.id);
-  const db_ = useDb();
-  const [wipe, setWipe] = useState(false);
   if (!account || !userId) return null;
   const perm = (k: keyof typeof account.permissions, v: boolean) => db.update('accounts', account.id, { permissions: { ...account.permissions, [k]: v } });
   return (
     <View style={s.stack}>
       <Button label={strings.legal.terms.title} variant="ghost" size="md" onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } })} />
-      <Button label={strings.legal.privacy.title} variant="ghost" size="md" onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } })} />
+      {/* La publicada (https) cuando exista; mientras tanto, la que viene dentro de la app. */}
+      <Button label={strings.legal.privacy.title} variant="ghost" size="md" onPress={() => (PRIVACY_URL ? void Linking.openURL(PRIVACY_URL) : router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } }))} />
       <Button label={strings.legal.sources.title} variant="ghost" size="md" onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'sources' } })} />
       <AppText variant="h3">{S.permissions}</AppText>
       <Row label={S.camera} value={account.permissions.camera} onChange={(v) => perm('camera', v)} />
       <Row label={S.notifications} hint={S.notificationsSoon} value={account.permissions.notifications} onChange={(v) => perm('notifications', v)} />
-      <Row label={S.healthPerm} hint={strings.health.watchExpoGo} value={account.permissions.health} onChange={(v) => perm('health', v)} />
+      {FEATURES.watch ? <Row label={S.healthPerm} hint={strings.health.watchExpoGo} value={account.permissions.health} onChange={(v) => perm('health', v)} /> : null}
+      {FEATURES.serverData ? <ServerAccountData /> : <LocalData userId={userId} />}
+    </View>
+  );
+}
+
+/** Sin servidor: todo vive en este teléfono; exportar y borrar actúan sobre él. */
+function LocalData({ userId }: { userId: string }) {
+  const router = useRouter();
+  const toast = useToast();
+  const t = useTheme();
+  const s = useStyles();
+  const account = useAccount();
+  const db_ = useDb();
+  const [wipe, setWipe] = useState(false);
+  if (!account) return null;
+  return (
+    <View style={s.stack}>
       <Button
         label={S.export}
         icon="download"

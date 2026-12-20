@@ -27,12 +27,13 @@
       },
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.SCHEDULE_EXACT_ALARM"
       ],
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "blockedPermissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -82,12 +83,12 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
+          "locationWhenInUsePermission": false,
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": false,
-          "locationAlwaysAndWhenInUsePermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
-          "locationAlwaysPermission": "BUDDY usa tu ubicación solo si aceptas compartirla con tu familiar, mientras la app está abierta. Puedes dejar de compartirla cuando quieras.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
           "motionUsagePermission": false,
           "locationFullAccuracyPermission": false
         }

@@ -1,7 +1,7 @@
 /** Perfil propio y vínculos. */
 import type { ApiClient } from './client';
 import { isApiError } from './errors';
-import { bool, knownOrNull, list, nullable, object, oneOf, str } from './parse';
+import { bool, knownOrNull, list, nullable, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type Locale = 'es' | 'en';
@@ -24,6 +24,8 @@ export interface Link {
 }
 export interface Me extends Profile {
   links: Link[];
+  /** Si pidió borrar su cuenta: desde cuándo se borra (hasta entonces se puede cancelar). Ausente en servidores viejos. */
+  deletionAt?: string | null;
   /** Solo el adulto mayor: el único celular que recibe sus avisos. `null` = ninguno. Ausente = el servidor no lo dijo. */
   activeDevice?: { deviceId: string } | null;
 }
@@ -49,6 +51,7 @@ const parseMe = object<Me>({
     linkRole: knownOrNull('ADMIN', 'FAMILY', 'NURSE'),
   })),
   activeDevice: (v) => (v === undefined ? undefined : parseDevice(v)), // ausente y `null` no son lo mismo
+  deletionAt: optional(nullable(str)),
 });
 
 /** `onWrongRole`: aquí ROLE_NOT_ALLOWED solo puede significar que se entró por el cliente del otro rol. */

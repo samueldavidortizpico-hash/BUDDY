@@ -172,7 +172,6 @@ export const useDb = create<DbState>()(
       const kind = error ? openFailure(error) : null;
       useOpenFailure.setState({ kind });
       if (kind) diagnoseOpen(kind);
-      else if (encrypted?.health() === 'fallback') diagnoseOpen('fallback');
     },
   }),
 );
@@ -195,12 +194,16 @@ export interface Actor {
 
 let authorResolver: () => string | null = () => null;
 
+/** Ids de persona que el servidor reemplazó en esta sesión (`rekeyElder`): una pantalla abierta con el viejo sigue al nuevo. */
+const renamed = new Map<string, string>();
+export const renamedElderId = (id: string): string => renamed.get(id) ?? id;
+
 /**
  * Metadatos que solo escribe la base: un caso de uso no puede cambiar el dueño, la persona, el autor, las fechas, la
  * versión, el estado de sincronización ni el borrado lógico (para eso están `remove` y `restore`). Auditoría
  * 2026-11-10, SEC-02: antes `update` aceptaba un `Partial` del registro completo.
  */
-const PROTECTED = ['id', 'ownerUserId', 'elderId', 'createdBy', 'createdAt', 'updatedAt', 'deletedAt', 'syncStatus', 'version'] as const;
+const PROTECTED = ['id', 'ownerUserId', 'elderId', 'createdBy', 'createdAt', 'updatedAt', 'deletedAt', 'syncStatus', 'version', 'remote'] as const;
 export type Patch<K extends CollectionName> = Partial<Omit<Collections[K], (typeof PROTECTED)[number]>>;
 
 /** A quién pertenece un registro: lo único que la frontera necesita saber de él. */
@@ -356,6 +359,38 @@ export const db = {
     useDb.setState((s) => ({ [coll]: { ...s[coll], ...Object.fromEntries(records.map((r) => [r.id, r])) } }) as Partial<DbState>);
   },
 
+  /** Cambios ya enviados (o descartados) por la sincronización con el servidor. */
+  markSynced(entryIds: string[]) {
+    if (!entryIds.length) return;
+    const done = new Set(entryIds);
+    useDb.setState((s) => ({ changelog: s.changelog.map((c) => (done.has(c.id) ? { ...c, syncStatus: 'synced' as const } : c)) }));
+  },
+
+  /**
+   * El servidor le dio otro id a una persona creada en este celular (`POST /elders`): sus datos, la cuenta y la cola pasan
+   * al id nuevo. Contrato interno de la sincronización: no pasa por la frontera.
+   */
+  rekeyElder(from: string, to: string) {
+    renamed.set(from, to);
+    useDb.setState((s) => {
+      const next: Partial<DbState> = {};
+      for (const c of COLLECTIONS) {
+        const table = s[c] as Record<string, SyncMeta>;
+        if (!Object.values(table).some((r) => r.elderId === from || r.id === from)) continue;
+        next[c] = Object.fromEntries(
+          Object.values(table).map((r) => {
+            const moved = { ...r, ...(r.elderId === from ? { elderId: to } : {}), ...(r.id === from ? { id: to } : {}) } as SyncMeta & { activeElderId?: string | null };
+            if (moved.activeElderId === from) moved.activeElderId = to;
+            return [moved.id, moved];
+          }),
+        ) as never;
+      }
+      const accounts = (next.accounts ?? s.accounts) as Record<string, Collections['accounts']>;
+      next.accounts = Object.fromEntries(Object.entries(accounts).map(([id, a]) => [id, a.activeElderId === from ? { ...a, activeElderId: to } : a]));
+      return { ...next, changelog: s.changelog.map((c) => (c.entityId === from ? { ...c, entityId: to } : c)), handoff: s.handoff?.elderId === from ? { ...s.handoff, elderId: to } : s.handoff };
+    });
+  },
+
   /** Borra físicamente todos los datos de la cuenta conectada (restablecer). Solo su administrador. */
   purgeUser(userId: string) {
     if (!access('accounts', { ownerUserId: userId, elderId: null }, 'write')) return;
@@ -392,7 +427,7 @@ export const db = {
     await useDb.persist.rehydrate();
   },
 
-  /** Clave perdida: aparta el archivo cifrado sin borrarlo y abre una base vacía. `false`: la clave reapareció. */
+  /** Clave perdida o archivo alterado: lo aparta sin borrarlo y abre una base vacía. `false`: el archivo sí abre. */
   async startOver(): Promise<boolean> {
     const moved = encrypted ? await encrypted.setAside(DB_NAME) : false;
     await useDb.persist.rehydrate();

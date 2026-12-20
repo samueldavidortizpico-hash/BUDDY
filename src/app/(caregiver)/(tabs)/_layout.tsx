@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { BottomTabBar } from '@/components/bottom-tab-bar';
 import type { IconName } from '@/components/icon';
+import { FEATURES } from '@/config/features';
 import { strings } from '@/i18n';
 import { motion } from '@/theme';
 
@@ -19,7 +20,10 @@ export default function CaregiverTabs() {
       <Tabs screenOptions={{ headerShown: false, animation: 'fade', transitionSpec: { animation: 'timing', config: { duration: motion.tab } } }} tabBar={(props) => <BottomTabBar {...props} icons={ICONS} caregiver />}>
         <Tabs.Screen name="summary" options={{ title: T.summary }} />
         <Tabs.Screen name="health" options={{ title: T.health }} />
-        <Tabs.Screen name="location" options={{ title: T.location }} />
+        {/* V1 sin ubicación: ni pestaña ni enlace directo. */}
+        <Tabs.Protected guard={FEATURES.location}>
+          <Tabs.Screen name="location" options={{ title: T.location }} />
+        </Tabs.Protected>
         <Tabs.Screen name="routine" options={{ title: T.routine }} />
       </Tabs>
     </View>

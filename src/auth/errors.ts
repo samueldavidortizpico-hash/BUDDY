@@ -27,6 +27,12 @@ export type AuthFlowErrorCode =
   /** La cuenta pide un paso que la app todavía no tiene (por ejemplo, un código de verificación). */
   | 'unsupported_step'
   | 'not_configured'
+  /** Registro y recuperación: el código del correo no coincide o venció. */
+  | 'invalid_code'
+  /** Ya existe una cuenta con ese correo. */
+  | 'email_taken'
+  /** El servidor no admite registros con ese correo (en dev, solo cuentas de prueba). */
+  | 'signup_not_allowed'
   | 'unknown';
 
 const MESSAGE: Record<AuthFlowErrorCode, string> = {
@@ -43,6 +49,9 @@ const MESSAGE: Record<AuthFlowErrorCode, string> = {
   password_reset_required: 'Hay que restablecer la contraseña.',
   unsupported_step: 'Esta cuenta pide un paso que BUDDY todavía no tiene.',
   not_configured: 'El servidor de BUDDY no está configurado.',
+  invalid_code: 'El código no es correcto o ya venció. Revisa el correo o pide otro.',
+  email_taken: 'Ya hay una cuenta con ese correo. Inicia sesión o recupera la contraseña.',
+  signup_not_allowed: 'Por ahora no se pueden crear cuentas con ese correo.',
   unknown: 'No se pudo completar. Inténtalo de nuevo.',
 };
 
@@ -70,6 +79,10 @@ const BY_NAME: Record<string, AuthFlowErrorCode> = {
   TooManyRequestsException: 'rate_limited',
   LimitExceededException: 'rate_limited',
   TooManyFailedAttemptsException: 'rate_limited',
+  CodeMismatchException: 'invalid_code',
+  ExpiredCodeException: 'invalid_code',
+  UsernameExistsException: 'email_taken',
+  UserLambdaValidationException: 'signup_not_allowed',
   NetworkError: 'network',
   RequestTimeoutError: 'network',
 };

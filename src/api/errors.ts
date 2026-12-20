@@ -6,10 +6,12 @@
 /** Códigos del contrato (docs/backend/openapi.yaml, `Error.code`). `contract.test.ts` avisa si cambian. */
 export const SERVER_ERROR_CODES = [
   'UNAUTHORIZED', 'PROFILE_NOT_FOUND', 'NOT_FOUND', 'INVALID_BODY', 'INVALID_PUSH_TOKEN', 'DEVICE_LIMIT_REACHED', 'CONFLICT',
-  'ROLE_NOT_ALLOWED', 'CONSENT_PENDING', 'PLAN_REQUIRED', 'THROTTLED', 'INVITE_INVALID', 'INVITE_LIMIT_REACHED',
+  'ROLE_NOT_ALLOWED', 'CONSENT_PENDING', 'PLAN_REQUIRED', 'PLAN_LIMIT_REACHED', 'THROTTLED', 'INVITE_INVALID', 'INVITE_LIMIT_REACHED',
   'VERSION_CONFLICT', 'CARE_LIMIT_REACHED', 'OCCURRENCE_FUTURE_DAY', 'INTERNAL',
 ] as const;
-export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
+/** Códigos que el contrato usa en una respuesta pero no lista en `Error.code` (docs/backend/README.md). */
+export const EXTRA_ERROR_CODES = ['PRIMARY_OF_ELDER'] as const;
+export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number] | (typeof EXTRA_ERROR_CODES)[number];
 
 export type ApiErrorCode =
   | ServerErrorCode
@@ -47,7 +49,7 @@ const BY_STATUS: Record<number, ServerErrorCode> = { 400: 'INVALID_BODY', 401: '
 
 export function errorFromResponse(status: number, body: unknown, retryAfter: string | null): ApiError {
   const { code, requestId } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
-  const known = SERVER_ERROR_CODES.find((c) => c === code);
+  const known = [...SERVER_ERROR_CODES, ...EXTRA_ERROR_CODES].find((c) => c === code);
   const seconds = Number(retryAfter);
   return new ApiError(
     known ?? BY_STATUS[status] ?? (status >= 500 ? 'INTERNAL' : 'UNKNOWN'),

@@ -313,6 +313,7 @@ export function useBuddyChat(h: ChatHandlers) {
         if (!items.length) return reply(strings.feed.noneToday);
         return reply(items.slice(0, 3).map((f) => `• ${f.title}`).join('\n'), { quickReplies: [B.seeFeed] });
       }
+      if (first.type === 'query_summary' && first.topic === 'location' && !FEATURES.location) return reply(strings.location.off);
       if (first.type === 'query_summary' && first.topic === 'location' && elder) return reply(strings.location.title(elder.firstName), { quickReplies: [strings.location.open(elder.firstName)] });
       if (first.type === 'query_summary') return reply(answerQuery(first.topic, first.match, first.period), { quickReplies: followUps(first.topic) });
       const actions = r.actions.filter(isDraftable);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { getEntitlements, type PlanCode } from '@/api';
 import { FEATURES } from '@/config/features';
 import { PLAN_ORDER, type Feature, type PlanId } from '@/config/plans';
 import { EntitlementService, featureAvailable } from '@/domain/entitlements';
@@ -21,6 +22,8 @@ function testPlanOf(drafts: Record<string, unknown> | undefined): PlanId | undef
   return drafts?.buddyPlusTest === true ? 'plus' : undefined;
 }
 
+const FROM_SERVER: Record<PlanCode, PlanId> = { GRATIS: 'free', PLUS: 'plus', SALUD: 'health', FAMILIAR: 'family' };
+
 /** V1 sin cobro (`FEATURES.paidPlans` apagado): el plan más alto, todo incluido. */
 const ALL_INCLUDED: PlanId = PLAN_ORDER[PLAN_ORDER.length - 1];
 
@@ -35,6 +38,11 @@ export function useEntitlementPlan(): PlanId {
   useEffect(() => {
     if (!FEATURES.paidPlans) return;
     let active = true;
+    // Con servidor manda su plan (el del cuidador principal, también para el adulto mayor). Sin red, el último conocido.
+    if (FEATURES.serverData) {
+      void getEntitlements().then((e) => { if (active) setPlan(FROM_SERVER[e.plan]); }, () => undefined);
+      return () => { active = false; };
+    }
     void EntitlementService.getPlan(owner, test)
       .then((resolved) => { if (active) setPlan(resolved); })
       .catch(() => { if (active) setPlan(test ?? 'free'); });

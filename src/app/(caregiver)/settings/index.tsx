@@ -41,7 +41,8 @@ export default function Settings() {
       { key: 'notifications', icon: 'clock', domain: 'water', label: S.sections.notifications },
     ],
     [
-      ...(FEATURES.paidPlans ? [{ key: 'plan', icon: 'sparkle' as IconName, domain: 'mood' as Domain, label: S.sections.plan }] : []),
+      // Con servidor, "Tu plan" lee todo del servidor (`/plus`).
+      ...(FEATURES.paidPlans ? [{ key: 'plan', icon: 'sparkle' as IconName, domain: 'mood' as Domain, label: S.sections.plan, ...(FEATURES.serverData ? { href: '/plus' as Href } : {}) }] : []),
       { key: 'legal', icon: 'shield', domain: 'slate', label: S.sections.legal },
       { key: 'devices', icon: 'watch', domain: 'slate', label: S.sections.devices },
       { key: 'advanced', icon: 'settings', domain: 'slate', label: S.sections.advanced },

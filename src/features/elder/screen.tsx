@@ -14,6 +14,8 @@ import { PressableScale } from '@/components/pressable-scale';
 import { type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
+import { FEATURES } from '@/config/features';
+import { CareDataConsent, SyncNotice } from '@/features/sync/server-notices';
 import { planNotifications } from '@/domain/notifications';
 import { estimateStock } from '@/domain/stock';
 import { applyPlan } from '@/infrastructure/notifications';
@@ -121,7 +123,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
     if (preview || !elder) return;
     const plan = planNotifications({
       now: new Date(),
-      meds,
+      // Con servidor, las tomas las avisa `@/reminders` con el instante exacto que da el servidor: aquí, solo lo demás.
+      meds: FEATURES.serverData ? [] : meds,
       water,
       meals,
       checkinTime: reminders.some((r) => r.automation?.enabled && ['mood', 'sleep', 'emotional'].includes(r.automation.kind)) ? null : elder.checkinTime,
@@ -131,7 +134,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       apptNoticeTime: elder.screen.apptNoticeTime,
       showMedName: elder.screen.showMedName,
       // Las tomas respondidas salen del plan: al reprogramar se cancelan sus avisos pendientes (aviso escalonado).
-      doses: doses.filter((d) => d.date >= today),
+      doses: FEATURES.serverData ? [] : doses.filter((d) => d.date >= today),
       escalation: elder.screen,
     });
     // Qué aceptó el sistema del celular (aviso "entregado al sistema", que no es "visto" ni "tomado"). Sin permiso o en
@@ -231,20 +234,23 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
             style={s.helpBtn}
             onPress={() => !preview && primary && Linking.openURL(`tel:${primary.phone.replace(/\s/g, '')}`)}
           />
-          <Button
-            label={E.help}
-            variant="tonal"
-            tone="red"
-            icon="shield"
-            stacked
-            style={s.helpBtn}
-            disabled={preview}
-            onPress={() => {
-              if (preview) return;
-              elderAnswers.requestHelp(elder.id);
-              setHelp(true);
-            }}
-          />
+          {/* Apagado hasta probar el aviso push real: un botón de ayuda que no avisa a nadie es peor que no tenerlo. */}
+          {FEATURES.help ? (
+            <Button
+              label={E.help}
+              variant="tonal"
+              tone="red"
+              icon="shield"
+              stacked
+              style={s.helpBtn}
+              disabled={preview}
+              onPress={() => {
+                if (preview) return;
+                elderAnswers.requestHelp(elder.id);
+                setHelp(true);
+              }}
+            />
+          ) : null}
         </View>
       }
     >
@@ -256,9 +262,11 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         {/* Visible y etiquetado (antes: gesto oculto de 2 s). Discreto para no competir con la tarea del momento. */}
         {preview ? null : <OptionsButton onPress={() => router.push('/elder/options' as never)} />}
       </View>
+      {preview ? null : <SyncNotice />}
+      {preview ? null : <CareDataConsent />}
 
       {/* Solo informa: los permisos se cambian en Opciones > Permisos, nunca desde aquí. */}
-      {elder.locationConsent === 'granted' ? (
+      {FEATURES.location && elder.locationConsent === 'granted' ? (
         <View accessible accessibilityLabel={E.sharingLocation} style={[s.locationChip, t.hairline]}>
           <Icon name="location" color={t.ink.mint} size={16} />
           <AppText variant="caption" color={t.c.text}>{E.sharingLocation}</AppText>

@@ -1,9 +1,12 @@
 # Fuente: docs/plan-v0.md sección B (aprobada 2026-12-04).
 openapi: 3.0.3
+# x-authz: qué recibe cada vinculado del adulto mayor (ELDER = él mismo, sobre sus datos). allow = 2xx siempre; 409 = debe hacer algo antes; consent = 2xx solo con su
+# consentimiento vigente, si no 403 CONSENT_PENDING; un número = ese error siempre. De aquí sale test/unit/authz-matrix.test.ts: es
+# obligatorio en cada ruta protegida y se escribe en una sola línea.
 info:
   title: BUDDY API
-  version: 0.9.0
-  description: Primer corte y etapa 2 (entregas D, E y F). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
+  version: 0.22.0
+  description: Primer corte, etapa 2 (entregas D, E y F), etapa 3 (ayuda y alertas, con envío simulado) y etapa 4 (chequeo diario y latido del celular). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
     variables:
@@ -29,7 +32,7 @@ components:
         code:
           type: string
           enum: [UNAUTHORIZED, PROFILE_NOT_FOUND, NOT_FOUND, INVALID_BODY, INVALID_PUSH_TOKEN,
-                 DEVICE_LIMIT_REACHED, CONFLICT, ROLE_NOT_ALLOWED, CONSENT_PENDING, PLAN_REQUIRED, THROTTLED,
+                 DEVICE_LIMIT_REACHED, CONFLICT, ROLE_NOT_ALLOWED, CONSENT_PENDING, PLAN_REQUIRED, PLAN_LIMIT_REACHED, THROTTLED,
                  INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, OCCURRENCE_FUTURE_DAY, INTERNAL]
         message: { type: string }
         requestId: { type: string }
@@ -59,8 +62,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/Profile"
         - type: object
-          required: [links]
+          required: [links, deletionAt]
           properties:
+            deletionAt: { type: string, format: date-time, nullable: true, description: "null, o desde cuándo se borrará esta cuenta." }
             links: { type: array, items: { $ref: "#/components/schemas/Link" } }
             activeDevice:
               type: object
@@ -72,6 +76,7 @@ components:
               properties:
                 deviceId: { type: string, format: uuid }
                 registeredAt: { type: string, format: date-time }
+            checkinTime: { type: string, nullable: true, example: "09:30", description: "Solo para el adulto mayor: hora local a la que su celular le recuerda el chequeo diario con un aviso local. null = sin recordatorio." }
     MeIn:
       type: object
       additionalProperties: false
@@ -93,8 +98,9 @@ components:
             POST /elders/{elderId}/temporary-password. Vence a las 24 h; Cognito exige cambiarla (NEW_PASSWORD_REQUIRED).
     Elder:
       type: object
-      required: [elderId, displayName, locale, timeZone, gender, birthYear, notes, phone]
+      required: [elderId, displayName, locale, timeZone, gender, birthYear, notes, phone, checkinTime, deletionAt]
       properties:
+        deletionAt: { type: string, format: date-time, nullable: true, description: "null, o desde cuándo se borrará la cuenta porque la pidió su ADMIN. Lo ven todos los vinculados." }
         elderId: { type: string }
         displayName: { type: string }
         locale: { type: string, enum: [es, en] }
@@ -103,7 +109,10 @@ components:
         birthYear: { type: integer, nullable: true }
         notes: { type: string, nullable: true }
         phone: { type: string, nullable: true, description: E.164. Solo lo ven los vinculados; nunca va en push ni en logs. }
+        checkinTime: { type: string, nullable: true, example: "09:30", description: "Hora local del adulto mayor para recordarle el chequeo diario. null = sin recordatorio." }
         loginId: { type: string, nullable: true, description: Solo para el ADMIN. }
+        helpFirstName: { type: string, nullable: true, description: "Solo para el ADMIN. Nombre de pila que sale en el aviso de ayuda; null = texto genérico." }
+        sessionExpiresAt: { type: string, format: date-time, nullable: true, description: "Solo para el ADMIN, también sin consentimiento. Cuándo vence la sesión del celular del adulto mayor: 365 días después de iniciarla. Se le avisa 30, 7 y 1 día antes. null = aún no hubo latido." }
         activeDevice:
           type: object
           nullable: true
@@ -114,6 +123,8 @@ components:
           properties:
             platform: { type: string, enum: [ios, android] }
             registeredAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "Solo para el ADMIN y con consentimiento. Última vez que el celular se comunicó, con una hora de margen. No dice cómo está la persona. null = nunca." }
+        notifPermission: { type: string, nullable: true, enum: [GRANTED, DENIED, null], description: "Solo para el ADMIN y con consentimiento. null = el celular aún no lo ha dicho." }
     ElderPatch:
       type: object
       additionalProperties: false
@@ -126,11 +137,13 @@ components:
         birthYear: { type: integer, minimum: 1900, maximum: 2100 }
         notes: { type: string, maxLength: 500 }
         phone: { type: string, pattern: "^\\+[1-9]\\d{6,14}$" }
+        checkinTime: { type: string, nullable: true, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: "null apaga el recordatorio del chequeo." }
+        helpFirstName: { type: string, nullable: true, maxLength: 20, pattern: "^\\p{L}[\\p{L}\\p{M}'’ -]{0,19}$", example: Luis, description: "Nombre de pila para el aviso de ayuda, visible en la pantalla bloqueada de los cuidadores. Solo letras, espacios, guion y apóstrofo. null lo apaga." }
     Consent:
       type: object
       required: [type, status, textVersion, grantedAt, revokedAt]
       properties:
-        type: { type: string, enum: [CARE_DATA] }
+        type: { type: string, enum: [CARE_DATA, TRUSTED_CONTACT] }
         status: { type: string, enum: [NONE, GRANTED, REVOKED] }
         textVersion: { type: string, nullable: true }
         grantedAt: { type: string, nullable: true, format: date-time }
@@ -141,6 +154,31 @@ components:
       required: [textVersion]
       properties:
         textVersion: { type: string, pattern: "^[\\w.-]{1,32}$", description: Versión del texto que el adulto mayor leyó. }
+        contactId: { type: string, format: uuid, description: "Obligatorio con TRUSTED_CONTACT, prohibido con CARE_DATA: el contacto que vio al aceptar. Si ya es otro, 409 VERSION_CONFLICT." }
+    TrustedContactIn:
+      type: object
+      additionalProperties: false
+      required: [name, phone]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        phone: { type: string, pattern: "^\\+[1-9]\\d{6,14}$" }
+        version: { type: integer, minimum: 1, description: "La que leyó la app; ausente al crear." }
+    TrustedContact:
+      type: object
+      required: [contact]
+      properties:
+        contact:
+          type: object
+          nullable: true
+          description: null = no hay contacto.
+          required: [contactId, name, phone, version, updatedAt, consent]
+          properties:
+            contactId: { type: string, format: uuid, description: Cambia cada vez que cambian el nombre o el teléfono. }
+            name: { type: string }
+            phone: { type: string }
+            version: { type: integer }
+            updatedAt: { type: string, format: date-time }
+            consent: { type: string, enum: [PENDING, GRANTED, REVOKED], description: "Lo que respondió el adulto mayor sobre ESTE contacto. Solo con GRANTED se le avisaría." }
     InviteIn:
       type: object
       additionalProperties: false
@@ -313,6 +351,168 @@ components:
                 required: [schedules]
                 properties:
                   schedules: { type: array, items: { $ref: "#/components/schemas/Schedule" } }
+                  stock: { $ref: "#/components/schemas/Stock" }
+    StockIn:
+      type: object
+      additionalProperties: false
+      required: [quantity]
+      properties:
+        quantity: { type: number, nullable: true, minimum: 0, maximum: 1000000, multipleOf: 0.001, description: "Cuánto hay ahora, en la unidad de la dosis (doseUnit). null = dejar de contar." }
+        alertDays: { type: integer, minimum: 1, maximum: 60, description: "Avisar al ADMIN cuando alcance para estos días o menos. Al crear, por defecto 5; al editar, si falta, no cambia." }
+        version: { type: integer, minimum: 1, description: "La de stock que leyó la app. Obligatoria si ya se contaba; no enviarla la primera vez." }
+    Stock:
+      type: object
+      required: [quantity, alertDays, countedAt, version]
+      properties:
+        medId: { type: string, format: uuid, description: Solo en la respuesta del PUT. }
+        quantity: { type: number, description: "En la unidad de la dosis. Baja con cada toma marcada TAKEN; nunca de 0." }
+        alertDays: { type: integer }
+        daysLeft: { type: integer, nullable: true, maximum: 365, description: "Solo en la lista. Días completos para los que alcanza, contando hoy, con los horarios de ahora. null = pausado o sin horarios vigentes. Es una resta, no un consejo." }
+        countedAt: { type: string, format: date-time, description: Cuándo lo dijo el ADMIN por última vez. }
+        version: { type: integer, description: "Cambia también con cada toma marcada." }
+    AppointmentIn:
+      type: object
+      additionalProperties: false
+      required: [title, localDate, localTime, reminderMin]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        localDate: { type: string, format: date, description: "Día local del adulto mayor. Al crear o mover: de hoy a 730 días." }
+        localTime: { type: string, example: "10:30", description: Hora local del adulto mayor }
+        place: { type: string, minLength: 1, maxLength: 160 }
+        notes: { type: string, minLength: 1, maxLength: 500 }
+        reminderMin: { type: integer, nullable: true, minimum: 10, maximum: 10080, description: "Minutos antes para avisar; null = sin recordatorio. Si ese momento ya pasó, no se avisa." }
+        version: { type: integer, minimum: 1, description: "No enviarla al crear. Al editar, la última que devolvió la API." }
+    Appointment:
+      type: object
+      required: [apptId, title, localDate, localTime, reminderMin, startsAt, version, updatedAt]
+      properties:
+        apptId: { type: string, format: uuid }
+        title: { type: string }
+        localDate: { type: string, format: date }
+        localTime: { type: string }
+        place: { type: string }
+        notes: { type: string }
+        reminderMin: { type: integer, nullable: true }
+        startsAt: { type: string, format: date-time, description: Instante en UTC con la zona actual del adulto mayor }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    DaySummary:
+      type: object
+      required: [timeZone, today, date, doses, checkin, lastSeenAt]
+      description: "Solo cuentas de lo guardado. La app no debe añadir conclusiones sobre la salud."
+      properties:
+        timeZone: { type: string }
+        today: { type: string, format: date }
+        date: { type: string, format: date }
+        doses:
+          type: object
+          required: [total, taken, skipped, unconfirmed, upcoming]
+          properties:
+            total: { type: integer }
+            taken: { type: integer }
+            skipped: { type: integer }
+            unconfirmed: { type: integer, description: "Ya pasó su hora y nadie respondió. No significa que no se tomara: mostrar «sin confirmar»." }
+            upcoming: { type: integer, description: Todavía no es su hora }
+        checkin: { nullable: true, allOf: [{ $ref: "#/components/schemas/Checkin" }], description: "null = no hay respuesta que mostrar ese día" }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "Última señal del celular, ahora; no depende de date" }
+    Deletion:
+      type: object
+      required: [deletionAt]
+      properties:
+        deletionAt: { type: string, format: date-time, description: "Se borra en la primera corrida diaria (06:00 UTC) desde este momento. Hasta entonces todo sigue igual y se puede cancelar." }
+    Entitlements:
+      type: object
+      required: [plan, features, limits]
+      properties:
+        plan: { type: string, enum: [GRATIS, PLUS, SALUD, FAMILIAR] }
+        validUntil: { type: [string, "null"], format: date-time, description: "Solo para el cuidador. Puede estar en el pasado: entonces plan es GRATIS." }
+        features:
+          type: object
+          description: Las cuatro primeras son de seguridad y siempre son true. Puede traer claves nuevas; ignorar las que la app no conozca.
+          required: [reminders, confirm, help_button, unconfirmed_alert, daily_checkin, stock_control, appointments, summary, nurse, multi_family, multi_elder]
+          additionalProperties: { type: boolean }
+        limits:
+          type: object
+          required: [elders, family, nurses]
+          description: "Topes del plan: adultos mayores por cuenta; familiares y enfermeras por adulto mayor. Solo se miran al crear o invitar."
+          properties: { elders: { type: integer }, family: { type: integer }, nurses: { type: integer } }
+    Export:
+      type: object
+      required: [format, exportedAt, userId]
+      additionalProperties: { type: array, items: { type: object } }
+      description: "Una lista por sección: profile, trustedContact, links, consents, consentHistory, medications, schedules, stock, appointments, occurrences, checkins, alerts, helpRequests, phoneStatus, devices, subscription. Solo las que tengan algo. Nunca tokens."
+      properties:
+        format: { type: string, example: buddy-export-1 }
+        exportedAt: { type: string, format: date-time }
+        userId: { type: string }
+    HelpResult:
+      type: object
+      required: [alertId, merged, notice, notifiedPeople, simulated]
+      properties:
+        alertId: { type: string }
+        merged: { type: boolean, description: "true = se sumó a una alerta abierta hace menos de 2 min y no se avisó otra vez." }
+        notice:
+          type: string
+          enum: [SENT, NO_DEVICES, PENDING, NO_CONSENT]
+          description: >
+            SENT = el servicio de envío aceptó el aviso para al menos una persona; NO significa que lo recibió ni que lo vio.
+            NO_DEVICES = nadie tiene un celular registrado. PENDING = el envío falló y se reintentará. NO_CONSENT = la ayuda quedó
+            registrada pero no se avisa a nadie. En todo lo que no sea SENT, la app ofrece llamar por teléfono.
+        notifiedPeople: { type: integer, description: A cuántas personas se les envió. }
+        simulated: { type: boolean, description: "true = no salió ningún aviso real (dev)." }
+    AlertPerson:
+      type: object
+      required: [userId, displayName, linkRole, at]
+      properties:
+        userId: { type: string }
+        displayName: { type: string, nullable: true }
+        linkRole: { type: string, enum: [ADMIN, FAMILY, NURSE], description: El que tenía en ese momento. }
+        at: { type: string, format: date-time }
+    Alert:
+      type: object
+      required: [alertId, kind, openedAt, state, seenBy, ackedBy]
+      properties:
+        alertId: { type: string }
+        kind: { type: string, enum: [UNCONFIRMED, HELP, CALL, PERMISSION, SILENCE, SESSION_EXPIRING, LOW_STOCK, DEVICE_LOST], description: "DEVICE_LOST = solo la ve el ADMIN: el único celular del adulto mayor dejó de admitir avisos (la app se desinstaló o se reinstaló) y ya no le llega ninguno; hay que abrir la app en su celular. LOW_STOCK = solo la ve el ADMIN: quedan pocas existencias de los medicamentos de medIds. CALL = en el chequeo diario pidió que lo llamen. PERMISSION = su celular tiene apagadas las notificaciones: no suena ningún recordatorio. SILENCE = el celular lleva 24 h sin comunicarse; nunca decir que a la persona le pasó algo. SESSION_EXPIRING = solo la ve el ADMIN: la sesión del celular está por vencer y hay que volver a iniciarla. Habrá más: la app muestra como genérico el que no conozca." }
+        openedAt: { type: string, format: date-time }
+        state:
+          type: string
+          enum: [OPEN, ACKED, RESOLVED]
+          description: ACKED = alguien la atendió. RESOLVED = nadie la atendió, pero ya no hace falta: no quedan tomas sin respuesta a esa hora (UNCONFIRMED), las notificaciones volvieron a encenderse (PERMISSION), el celular volvió a comunicarse (SILENCE), hay otra vez un celular registrado (DEVICE_LOST) o se inició una sesión nueva (SESSION_EXPIRING).
+        dueAt: { type: string, format: date-time, description: Solo UNCONFIRMED. Hora de las tomas. }
+        pendingDoses: { type: integer, description: "Solo UNCONFIRMED. Tomas de esa hora que siguen sin respuesta, aunque la alerta esté atendida." }
+        presses: { type: integer, description: Solo HELP. Veces que se pulsó el botón. }
+        lastPressAt: { type: string, format: date-time, description: Solo HELP. }
+        lastSeenAt: { type: string, format: date-time, description: Solo SILENCE. Última vez que el celular se comunicó. }
+        sessionExpiresAt: { type: string, format: date-time, description: Solo SESSION_EXPIRING. Cuándo vence la sesión. }
+        medIds: { type: array, items: { type: string, format: uuid }, description: "Solo LOW_STOCK. La alerta queda RESOLVED cuando el ADMIN vuelve a contar todos." }
+        checkinDate: { type: string, format: date, description: Solo CALL. Día del chequeo en que lo pidió. }
+        seenBy: { type: array, items: { $ref: "#/components/schemas/AlertPerson" } }
+        ackedBy:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/AlertPerson" }]
+    CheckinAnswers:
+      type: object
+      additionalProperties: false
+      required: [q1, q2, q3]
+      properties:
+        q1: { type: string, enum: [GOOD, FAIR, BAD], description: "¿Cómo te sientes hoy? Bien / Regular / Mal" }
+        q2: { type: string, enum: ["YES", "NOT_YET"], description: "¿Ya comiste algo? Sí / Todavía no" }
+        q3: { type: string, enum: ["YES", "NO"], description: "¿Quieres que te llamen? Sí / No" }
+    Checkin:
+      type: object
+      required: [date, answers, questionsVersion, receivedAt]
+      properties:
+        date: { type: string, format: date, description: Día local del adulto mayor }
+        answers: { $ref: "#/components/schemas/CheckinAnswers" }
+        questionsVersion: { type: integer, description: "Con qué preguntas se respondió. Hoy, 1." }
+        receivedAt: { type: string, format: date-time, description: "Cuándo llegó al servidor; si el celular estaba sin red, es después de responder." }
+    AlertMark:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [SEEN, ACKED] }
     DeviceIn:
       type: object
       additionalProperties: false
@@ -329,7 +529,11 @@ components:
       description: Autenticado en Cognito, pero sin perfil en BUDDY.
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Throttled:
-      description: Límite de peticiones del stage, o contador por usuario/IP/invitación de una ruta sensible (THROTTLED).
+      description: >-
+        Límite de peticiones de la API, o un contador (THROTTLED): por cuenta, 120 por minuto en todas las rutas (0.22.0), o por usuario, IP o
+        invitación en las sensibles. Pedir ayuda, confirmar una toma y el latido no cuentan ni se frenan por el tope de la cuenta.
+      headers:
+        Retry-After: { description: Segundos que hay que esperar. Solo con THROTTLED., schema: { type: integer } }
     NotFound:
       description: Recurso inexistente o ajeno; misma respuesta en ambos casos (NOT_FOUND).
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -358,7 +562,8 @@ components:
       name: type
       in: path
       required: true
-      schema: { type: string, enum: [CARE_DATA] }
+      description: CARE_DATA = compartir sus datos. TRUSTED_CONTACT = que se avise a su contacto de confianza (0.21.0).
+      schema: { type: string, enum: [CARE_DATA, TRUSTED_CONTACT] }
 paths:
   /health:
     get:
@@ -377,6 +582,7 @@ paths:
                   version: { type: string, description: commit desplegado }
   /me:
     get:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
       summary: Perfil, rol y vínculos del llamante, leídos de DynamoDB.
       responses:
         "200":
@@ -386,6 +592,7 @@ paths:
         "403": { $ref: "#/components/responses/NoProfile" }
         "429": { $ref: "#/components/responses/Throttled" }
     put:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: 403 }
       summary: Crea el perfil CAREGIVER del llamante o lo actualiza. Idempotente.
       description: >
         El userId sale del token. Lo omitido no cambia al actualizar. Cuerpo máximo de 2 KB.
@@ -404,6 +611,20 @@ paths:
           description: El llamante es un adulto mayor (ROLE_NOT_ALLOWED).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      x-authz: { ADMIN: 409, FAMILY: allow, NURSE: allow, ELDER: allow }
+      summary: Pedir el borrado de la propia cuenta, de cuidador o de adulto mayor. Se borra al vencer el plazo (7 días). Repetirlo devuelve la misma fecha.
+      responses:
+        "200":
+          description: Pedido; hasta esa fecha se puede cancelar con DELETE /me/deletion
+          content: { application/json: { schema: { $ref: "#/components/schemas/Deletion" } } }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "409":
+          description: PRIMARY_OF_ELDER. Es cuidador principal de alguien; primero traspasar (PUT /elders/{elderId}/primary) o pedir también el borrado de esa persona. CONFLICT, reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
   /devices/{deviceId}:
     parameters:
       - name: deviceId
@@ -412,6 +633,7 @@ paths:
         description: UUID que la app genera una vez por instalación.
         schema: { type: string, format: uuid }
     put:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
       summary: Registra o actualiza un dispositivo propio. Idempotente.
       description: >
         El dueño es siempre el `sub` del JWT. Si el token Expo pertenecía a otro dispositivo,
@@ -434,6 +656,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
     delete:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
       summary: Borra un dispositivo propio. Idempotente.
       responses:
         "204": { description: Borrado, o ya no existía }
@@ -445,6 +668,7 @@ paths:
         "429": { $ref: "#/components/responses/Throttled" }
   /elders:
     post:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: 403 }
       summary: El cuidador da de alta a un adulto mayor (sin correo) y queda como su ADMIN.
       description: >
         Crea el usuario de Cognito <loginId>@elder.buddy.invalid sin enviar nada. El 2.º adulto mayor como ADMIN exige
@@ -470,12 +694,13 @@ paths:
           description: Sin perfil (PROFILE_NOT_FOUND), es un adulto mayor (ROLE_NOT_ALLOWED) o su plan no lo permite (PLAN_REQUIRED).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: Idempotency-Key usada con otro cuerpo, o alta concurrente (CONFLICT).
+          description: El plan llegó a su tope de adultos mayores (PLAN_LIMIT_REACHED), Idempotency-Key usada con otro cuerpo, o alta concurrente (CONFLICT).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
   /elders/{elderId}:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     get:
+      x-authz: { ADMIN: allow, FAMILY: consent, NURSE: consent, ELDER: 404 }
       summary: Perfil del adulto mayor. ADMIN siempre; FAMILY y NURSE con su consentimiento.
       responses:
         "200":
@@ -487,9 +712,21 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Pedir el borrado del adulto mayor y de todos sus datos (ADMIN). Se borra al vencer el plazo (7 días). Repetirlo devuelve la misma fecha.
+      responses:
+        "200":
+          description: Pedido; hasta esa fecha los recordatorios siguen y se puede cancelar con DELETE /elders/{elderId}/deletion
+          content: { application/json: { schema: { $ref: "#/components/schemas/Deletion" } } }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
   /elders/{elderId}/profile:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN actualiza el perfil (solo los campos enviados). Queda auditado con los nombres de campo.
       requestBody:
         required: true
@@ -509,6 +746,7 @@ paths:
   /elders/{elderId}/temporary-password:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     post:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN emite una contraseña temporal nueva y cierra las sesiones del adulto mayor.
       description: >
         Límite: 5 por ADMIN cada hora. Queda auditado (quién, cuándo, a quién; nunca la contraseña). Los access tokens
@@ -527,9 +765,53 @@ paths:
         "403": { $ref: "#/components/responses/NoProfile" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/trusted-contact:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: allow }
+      summary: Contacto de confianza del adulto mayor. Solo lo ven él y su ADMIN.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrustedContact" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: El ADMIN crea o cambia el contacto. Cada cambio vuelve a dejarlo en PENDING hasta que el adulto mayor lo acepte.
+      description: >
+        Aún no se avisa a nadie de fuera: a los 5 min de una ayuda sin atender se registra un aviso simulado. Reintentar con el mismo
+        contenido no cambia nada.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TrustedContactIn" } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrustedContact" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT (cambió; volver a leerlo) o CONFLICT (reintentar igual).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: El ADMIN quita el contacto. Se borran el nombre y el teléfono. Idempotente.
+      responses:
+        "204": { description: Quitado, o no había }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
   /me/consents/{type}:
     parameters: [{ $ref: "#/components/parameters/consentType" }]
     get:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
       summary: Estado del consentimiento del titular (solo el adulto mayor).
       responses:
         "200":
@@ -542,6 +824,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/Throttled" }
     put:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
       summary: El adulto mayor acepta desde su propia cuenta (grantedBy SELF).
       requestBody:
         required: true
@@ -556,8 +839,12 @@ paths:
           description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Solo TRUSTED_CONTACT. VERSION_CONFLICT, el contacto ya es otro; volver a leerlo.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
     delete:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
       summary: El adulto mayor revoca. FAMILY y NURSE pierden el acceso en la siguiente petición. Idempotente.
       responses:
         "204": { description: Revocado, o no había consentimiento vigente }
@@ -570,6 +857,7 @@ paths:
   /elders/{elderId}/invites:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     post:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN crea una invitación FAMILY o NURSE (código de un solo uso, 30 min).
       description: >
         FAMILY exige plan con multi_family y NURSE plan con nurse (plan del ADMIN). Máximo 10 vigentes por adulto mayor.
@@ -588,10 +876,11 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Ya hay 10 invitaciones vigentes (INVITE_LIMIT_REACHED), o escritura concurrente (CONFLICT).
+          description: El plan llegó a su tope de familiares o enfermeras, contando las invitaciones vigentes (PLAN_LIMIT_REACHED); ya hay 10 invitaciones vigentes (INVITE_LIMIT_REACHED), o escritura concurrente (CONFLICT).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
     get:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN lista las invitaciones vigentes (nunca el código).
       responses:
         "200":
@@ -612,6 +901,7 @@ paths:
       - { $ref: "#/components/parameters/elderId" }
       - { name: inviteId, in: path, required: true, schema: { type: string } }
     delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN revoca una invitación. Idempotente.
       responses:
         "204": { description: Revocada, o ya no existía (canjeada, vencida o revocada) }
@@ -624,6 +914,7 @@ paths:
         "429": { $ref: "#/components/responses/Throttled" }
   /invites/redeem:
     post:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: 403 }
       summary: Canjea un código y crea el vínculo FAMILY o NURSE con el adulto mayor.
       description: >
         Solo por el cliente de cuidadores y nunca un adulto mayor. Sin perfil, se crea como CAREGIVER (displayName
@@ -652,6 +943,7 @@ paths:
   /elders/{elderId}/links:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     get:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN lista los vínculos no revocados, con el nombre de cada cuidador.
       responses:
         "200":
@@ -672,6 +964,7 @@ paths:
       - { $ref: "#/components/parameters/elderId" }
       - { name: caregiverId, in: path, required: true, schema: { type: string } }
     delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN quita a otro cuidador; FAMILY o NURSE se quitan a sí mismos. Queda auditado.
       responses:
         "204": { description: Revocado }
@@ -686,6 +979,7 @@ paths:
   /elders/{elderId}/primary:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN traspasa el principal a un FAMILY o NURSE activo; él queda FAMILY. Una transacción, auditada.
       requestBody:
         required: true
@@ -703,6 +997,7 @@ paths:
   /elders/{elderId}/medications:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     get:
+      x-authz: { ADMIN: allow, FAMILY: consent, NURSE: consent, ELDER: consent }
       summary: Medicamentos con sus horarios. El ADMIN siempre; el adulto mayor, FAMILY y NURSE, con consentimiento.
       description: Sin consentimiento son borradores que solo ve el ADMIN. Lo borrado no aparece.
       responses:
@@ -720,6 +1015,7 @@ paths:
       - { $ref: "#/components/parameters/elderId" }
       - { $ref: "#/components/parameters/medId" }
     put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN crea o edita un medicamento. También lo pausa y lo reanuda (status). Queda auditado con los nombres de campo.
       description: >
         Enviar el mismo contenido otra vez responde 200 sin escribir. Lo borrado no se puede editar ni volver a crear con
@@ -740,6 +1036,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
     delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN borra el medicamento y sus horarios. Idempotente.
       responses:
         "204": { description: "Borrado, o ya no existía" }
@@ -759,6 +1056,7 @@ paths:
       - { $ref: "#/components/parameters/medId" }
       - { $ref: "#/components/parameters/schedId" }
     put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN crea o edita un horario. Queda auditado con los nombres de campo.
       description: >
         Enviar el mismo contenido otra vez responde 200 sin escribir. Lo borrado no se puede editar ni volver a crear con
@@ -779,6 +1077,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
     delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
       summary: El ADMIN borra un horario. Idempotente.
       responses:
         "204": { description: "Borrado, o ya no existía" }
@@ -792,9 +1091,173 @@ paths:
           description: Escritura concurrente (CONFLICT); reintentar.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/medications/{medId}/stock:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { $ref: "#/components/parameters/medId" }
+    put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: El ADMIN dice cuánto queda de un medicamento, al contar o al comprar. Queda auditado.
+      description: >
+        Marcar una toma TAKEN descuenta la dosis; deshacerla la devuelve. No cuenta una toma respondida antes de la última cuenta. Cuando
+        alcance para alertDays días o menos, se abre una alerta LOW_STOCK y se avisa al ADMIN a las 09:00 locales del adulto mayor, una vez por cuenta.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/StockIn" } } }
+      responses:
+        "200":
+          description: Guardado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Stock" } } }
+        "204": { description: "quantity null: ya no se cuenta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "PROFILE_NOT_FOUND, o PLAN_REQUIRED si el plan del ADMIN no incluye existencias (PLUS o más). Dejar de contar (null) no exige plan.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT si cambió desde que se leyó, por ejemplo porque se marcó una toma (volver a leer y mostrar la cantidad nueva); CONFLICT si hay escrituras concurrentes (reintentar).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/appointments:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: allow, FAMILY: consent, NURSE: consent, ELDER: consent }
+      summary: Citas, por fecha. Las pasadas se conservan 90 días. Sin consentimiento son borradores que solo ve el ADMIN.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [timeZone, today, appointments]
+                properties:
+                  timeZone: { type: string }
+                  today: { type: string, format: date }
+                  appointments: { type: array, items: { $ref: "#/components/schemas/Appointment" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: PROFILE_NOT_FOUND o CONSENT_PENDING.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/appointments/{apptId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: apptId, in: path, required: true, description: UUID que genera la app, schema: { type: string, format: uuid } }
+    put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Crear o editar una cita (ADMIN). Reemplaza todo el contenido.
+      description: >
+        A la hora del recordatorio se avisa al adulto mayor y al ADMIN con un texto genérico (type APPOINTMENT, con elderId y apptId). Lo envía el
+        servidor: la app no debe programar otro aviso local.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AppointmentIn" } } }
+      responses:
+        "200":
+          description: Guardada
+          content: { application/json: { schema: { $ref: "#/components/schemas/Appointment" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: PROFILE_NOT_FOUND, o PLAN_REQUIRED si el plan del ADMIN no incluye citas (PLUS o más).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: VERSION_CONFLICT (volver a leer), CARE_LIMIT_REACHED (200 citas, tope técnico) o CONFLICT (reintentar).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Borrar una cita (ADMIN). Idempotente; su recordatorio ya no sale.
+      responses:
+        "204": { description: Borrada, o no existía }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/summary:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Resumen de un día para el ADMIN, con consentimiento. Dosis, chequeo y última señal, sin interpretación.
+      parameters:
+        - { name: date, in: query, required: false, description: "Día local del adulto mayor: hoy (por defecto) o hasta 90 días atrás", schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/DaySummary" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: PROFILE_NOT_FOUND, CONSENT_PENDING, o PLAN_REQUIRED si el plan del ADMIN no incluye el resumen (PLUS o más).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/deletion:
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
+      summary: Cancelar el borrado de la propia cuenta, dentro del plazo. El adulto mayor cancela también el que pidió su ADMIN. Idempotente.
+      responses:
+        "204": { description: Cancelado, o no había ninguno pendiente }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/entitlements:
+    get:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
+      summary: Plan vigente y qué incluye. El adulto mayor recibe el plan de su ADMIN. Solo informa; cada ruta vuelve a comprobarlo.
+      responses:
+        "200":
+          description: Plan. Sin suscripción, o vencida, es GRATIS
+          content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/export:
+    get:
+      x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }
+      summary: Todos los datos propios en un archivo JSON. Cuidador o adulto mayor. Máximo 3 al día.
+      responses:
+        "200":
+          description: Archivo (content-disposition attachment, no-store)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Export" } } }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/deletion:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Cancelar el borrado del adulto mayor, dentro del plazo (ADMIN). Idempotente.
+      responses:
+        "204": { description: Cancelado, o no había ninguno pendiente }
+        "403": { description: "PROFILE_NOT_FOUND, o ROLE_NOT_ALLOWED si lo pidió la propia persona: solo ella puede cancelarlo.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/export:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: Datos del adulto mayor en un archivo JSON, para su ADMIN y con consentimiento. Máximo 3 al día.
+      responses:
+        "200":
+          description: Archivo. Sin lo que la persona respondió mientras no había consentimiento.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Export" } } }
+        "403":
+          description: PROFILE_NOT_FOUND o CONSENT_PENDING.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
   /elders/{elderId}/occurrences:
     parameters: [{ $ref: "#/components/parameters/elderId" }]
     get:
+      x-authz: { ADMIN: consent, FAMILY: consent, NURSE: consent, ELDER: allow }
       summary: Tomas entre dos fechas (el día y el historial). El adulto mayor siempre; ADMIN, FAMILY y NURSE, con consentimiento.
       description: >
         Fechas locales del adulto mayor, las dos inclusive. Máximo 31 días por petición y 90 días hacia atrás. Hacia adelante
@@ -820,6 +1283,7 @@ paths:
       - { $ref: "#/components/parameters/elderId" }
       - { name: occId, in: path, required: true, schema: { type: string } }
     put:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: consent, ELDER: allow }
       summary: Marcar una toma (TAKEN, SKIPPED) o deshacer (PENDING). El adulto mayor siempre; ADMIN y NURSE, con consentimiento.
       description: >
         Solo tomas de hoy y hasta 7 días hacia atrás. Hoy es el día local del adulto mayor; una de hoy se puede marcar aunque
@@ -843,5 +1307,173 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: VERSION_CONFLICT si otra persona ya respondió otra cosa (volver a leer y preguntar); CONFLICT si hay escrituras concurrentes (reintentar).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/help:
+    post:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
+      summary: Pedir ayuda (solo el adulto mayor). Avisa a todos los vinculados a la vez.
+      description: >
+        La ayuda se registra siempre: sin límite de uso, plan, consentimiento ni celulares. Solo se limita el aviso: pulsar otra vez
+        antes de 2 min desde que se abrió la alerta se suma a ella y no reenvía; pasados los 2 min, o si alguien ya la atendió, se abre
+        otra y se avisa de nuevo.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, format: uuid }
+          description: UUID por pulsación. Al reintentar por red, enviar el mismo. Si falta o no es un UUID, la ayuda se registra igual.
+      responses:
+        "200":
+          description: Registrada
+          content: { application/json: { schema: { $ref: "#/components/schemas/HelpResult" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/checkins/{date}:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string, format: date }, description: Día local del adulto mayor }
+    put:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
+      summary: Responder el chequeo diario (solo el adulto mayor). De hoy o de ayer.
+      description: >
+        Repetir el mismo día reemplaza las respuestas. Se guardan tal cual, sin interpretarlas. Solo q3 = YES avisa a alguien: abre una
+        alerta CALL, una por día, y avisa al ADMIN en uno o dos minutos. Cambiarla después a NO no cierra la alerta. Sin consentimiento vigente se guarda,
+        pero solo la ve el propio adulto mayor, también después de aceptar, y no avisa a nadie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answers]
+              properties:
+                answers: { $ref: "#/components/schemas/CheckinAnswers" }
+      responses:
+        "200":
+          description: Guardado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Checkin" } } }
+        "400":
+          description: Respuesta que no es una de las opciones, o un día que no es hoy ni ayer (INVALID_BODY). No reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: CONFLICT, escrituras concurrentes; reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/heartbeat:
+    put:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
+      summary: Latido del celular del adulto mayor. Al abrir la app, al volver a primer plano y cada 6 horas en segundo plano.
+      description: >
+        Sin ubicación ni batería. Se puede repetir: el servidor solo guarda uno por hora, salvo que cambie algo. Solo cuenta el celular
+        activo (activeDevice de GET /me); desde otro responde igual, sin efecto. Con consentimiento, pasar a DENIED abre una alerta PERMISSION
+        y avisa al ADMIN, una vez por cambio. Marcar una toma, responder el chequeo o pedir ayuda también cuentan como señal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deviceId, notifPermission]
+              properties:
+                deviceId: { type: string, format: uuid, description: El de PUT /devices. }
+                notifPermission: { type: string, enum: [GRANTED, DENIED], description: "DENIED también si el permiso nunca se ha pedido." }
+      responses:
+        "204":
+          description: Recibido
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: CONFLICT, escrituras concurrentes; reintentar.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/checkins:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: consent, FAMILY: consent, NURSE: consent, ELDER: allow }
+      summary: Chequeos diarios entre dos fechas. El adulto mayor siempre; ADMIN, FAMILY y NURSE, con consentimiento.
+      description: >
+        Fechas locales del adulto mayor, las dos inclusive. Máximo 31 días por petición y 90 días hacia atrás. Un día sin responder no aparece.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [timeZone, today, checkins]
+                properties:
+                  timeZone: { type: string, description: Zona IANA actual del adulto mayor }
+                  today: { type: string, format: date, description: Hoy en esa zona }
+                  checkins: { type: array, description: Por fecha, items: { $ref: "#/components/schemas/Checkin" } }
+        "400":
+          description: Falta una fecha, no es válida o el rango es demasiado grande o antiguo (INVALID_BODY).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/alerts:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: consent, FAMILY: consent, NURSE: consent, ELDER: 404 }
+      summary: Alertas de los últimos 30 días, la más nueva primero (máximo 50). ADMIN, FAMILY y NURSE con consentimiento.
+      responses:
+        "200":
+          description: Alertas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts: { type: array, items: { $ref: "#/components/schemas/Alert" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/alerts/{alertId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: alertId, in: path, required: true, schema: { type: string } }
+    put:
+      x-authz: { ADMIN: consent, FAMILY: consent, NURSE: consent, ELDER: 404 }
+      summary: Marcar una alerta como vista (SEEN) o atendida (ACKED). ADMIN, FAMILY y NURSE con consentimiento.
+      description: >
+        Se puede repetir. Cada persona deja su propia marca de vista. La primera que atiende queda; a las demás se les devuelve quién fue.
+        Atender una alerta NO marca la toma: para eso está PUT /elders/{elderId}/occurrences/{occId}.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertMark" } } }
+      responses:
+        "200":
+          description: La alerta al día
+          content: { application/json: { schema: { $ref: "#/components/schemas/Alert" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Sin perfil (PROFILE_NOT_FOUND) o falta el consentimiento del adulto mayor (CONSENT_PENDING).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: CONFLICT, escrituras concurrentes; reintentar.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
