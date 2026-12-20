@@ -292,6 +292,42 @@ describe('fin de la sesión', () => {
   });
 });
 
+describe('recuperar la contraseña', () => {
+  async function signedInCaregiver() {
+    const s = setup();
+    s.cognito.addUser(EMAIL, CAREGIVER, PASSWORD);
+    const auth = s.open();
+    await auth.login({ role: 'caregiver', email: EMAIL, password: PASSWORD });
+    return { ...s, auth };
+  }
+
+  it('no delata si el correo existe', async () => {
+    const { open } = setup();
+    await expect(open().forgotPassword('nadie@example.com')).resolves.toBeUndefined();
+  });
+
+  it('con un código equivocado no cambia nada', async () => {
+    const { auth } = await signedInCaregiver();
+    await expect(auth.confirmForgotPassword(EMAIL, '000000', 'Nueva-Clave-9')).rejects.toMatchObject({ code: 'invalid_code' });
+    expect(auth.getState().status).toBe('signedIn');
+  });
+
+  it('con la contraseña nueva cierra TODAS las sesiones, también la de otro celular, y termina sin sesión', async () => {
+    const { auth, cognito, disk, open } = await signedInCaregiver();
+    // Otro celular con la misma cuenta: su propio llavero, el mismo servidor.
+    const otherDisk = new Map<string, string>();
+    const other = createAuthService({ config, keys: { getItem: async (k) => otherDisk.get(k) ?? null, setItem: async (k, v) => void otherDisk.set(k, v), removeItem: async (k) => void otherDisk.delete(k) } });
+    await other.login({ role: 'caregiver', email: EMAIL, password: PASSWORD });
+    await auth.confirmForgotPassword(EMAIL, '123456', 'Nueva-Clave-9');
+    expect(cognito.count('GlobalSignOut')).toBe(1);
+    expect(auth.getState()).toMatchObject({ status: 'signedOut' });
+    expect(tokenKeys(disk)).toEqual([]);
+    await expect(other.refreshSession()).resolves.toMatchObject({ status: 'signedOut' });
+    // La nueva sirve; la vieja ya no.
+    await expect(open().login({ role: 'caregiver', email: EMAIL, password: 'Nueva-Clave-9' })).resolves.toBe('signedIn');
+  });
+});
+
 describe('al abrir la app', () => {
   it('recupera la sesión sin usar la red', async () => {
     const { cognito, open } = await signedInElder();

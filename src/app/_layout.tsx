@@ -17,6 +17,7 @@ import { ToastProvider } from '@/components/feedback';
 import { ErrorState } from '@/components/states';
 import { BACKEND_CONFIG } from '@/config/env';
 import { BootScreen } from '@/features/boot/boot-screen';
+import { UpdateGate } from '@/features/boot/update-gate';
 import { db, useOpenFailure } from '@/infrastructure/local/db';
 import { startOver, startSession, useSession } from '@/state/session';
 import { startServerSync } from '@/sync';
@@ -82,6 +83,7 @@ export default function RootLayout() {
           {/* La app se monta detrás en cuanto está lista; la portada se desvanece encima y luego desaparece. */}
           {ready ? <ThemedStack /> : null}
           {ready && BACKEND_CONFIG.aws ? <Suspense fallback={null}><ReminderGate /></Suspense> : null}
+          {ready && BACKEND_CONFIG.aws ? <UpdateGate /> : null}
           {booting ? <BootScreen done={done} failure={failure} onDone={finishBoot} onRetry={retryBoot} onStartOver={startOver} /> : null}
         </ToastProvider>
       </ThemeProvider>

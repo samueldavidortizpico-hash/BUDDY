@@ -1,8 +1,12 @@
 # Hora exacta de los avisos en Android: plan de pruebas
 
 2026-12-15. **Nada de esto se ha probado en un teléfono.** Compara los avisos sin permiso, con `SCHEDULE_EXACT_ALARM` y con la entrega
-`alarmClock`. `USE_EXACT_ALARM` queda como opción, solo si Play Console la confirma. Hoy `app.json` no pide ningún permiso
-de alarma exacta y este documento no lo cambia. Completa los casos 2 y 11 de `PRUEBAS_AVISOS_TOMAS.md`. Solo con datos [PRUEBA].
+`alarmClock`. `USE_EXACT_ALARM` queda como opción, solo si Play Console la confirma.
+
+**Cambio 2026-12-19 (rama feat/produccion-aws):** se adopta la variante C para producción: `app.json` pide
+`SCHEDULE_EXACT_ALARM`, los avisos de medicamento van con `delivery: 'alarmClock'` y, si falta el permiso, Opciones > Permisos
+del adulto mayor ofrece "Permitir alarmas a la hora". Sin el permiso la librería cae sola a la entrega aproximada (A).
+Falta medir C y E1–E4 en celular antes de publicar. Completa los casos 2 y 11 de `PRUEBAS_AVISOS_TOMAS.md`. Solo con datos [PRUEBA].
 
 ## Qué se sabe
 

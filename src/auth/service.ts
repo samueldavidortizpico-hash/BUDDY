@@ -10,7 +10,7 @@
 import './hermes-globals';
 import './fast-srp';
 
-import { CognitoAuth, type SignInOutput } from 'amazon-cognito-identity-js';
+import { CognitoAuth, CognitoAuthError, type SignInOutput } from 'amazon-cognito-identity-js';
 
 import type { AwsConfig } from '@/config/env';
 
@@ -52,6 +52,18 @@ export interface AuthService {
   getAccessToken(rejected?: string): Promise<string>;
   /** Borra los tokens y pide a Cognito que anule el refresh. */
   signOut(reason?: SessionEndReason): Promise<void>;
+  /** Cuenta de cuidador (correo). Después llega un código por correo: `confirmSignUp`. */
+  signUp(email: string, password: string): Promise<void>;
+  confirmSignUp(email: string, code: string): Promise<void>;
+  resendSignUpCode(email: string): Promise<void>;
+  /** Recuperar: código por correo y después `confirmForgotPassword`. Nunca dice si el correo existe. */
+  forgotPassword(email: string): Promise<void>;
+  /**
+   * Contraseña nueva con el código y CIERRE DE TODAS LAS SESIONES (api-dev.md: sin él, las abiertas antes siguen vivas hasta 30
+   * días). Termina sin sesión: hay que entrar con la contraseña nueva.
+   */
+  confirmForgotPassword(email: string, code: string, newPassword: string): Promise<void>;
+  changePassword(current: string, next: string): Promise<void>;
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -256,6 +268,67 @@ export function createAuthService(deps: { config: AwsConfig | null; keys: Secure
     async getAccessToken(rejected) {
       await ready();
       return tokenFor(async (s) => rejected !== undefined && (await tokens(s.role).getItem('accessToken')) === rejected);
+    },
+
+    async signUp(email, password) {
+      try {
+        await client('caregiver').signUp({ username: email.trim().toLowerCase(), password, options: { userAttributes: { email: email.trim().toLowerCase() } } });
+      } catch (e) {
+        throw e instanceof CognitoAuthError && e.name === 'InvalidPasswordException' ? new AuthFlowError('invalid_new_password') : toAuthFlowError(e);
+      }
+    },
+    async confirmSignUp(email, code) {
+      await client('caregiver').confirmSignUp({ username: email.trim().toLowerCase(), confirmationCode: code.trim() }).catch((e: unknown) => {
+        throw toAuthFlowError(e);
+      });
+    },
+    async resendSignUpCode(email) {
+      await client('caregiver').resendSignUpCode({ username: email.trim().toLowerCase() }).catch((e: unknown) => {
+        throw toAuthFlowError(e);
+      });
+    },
+    async forgotPassword(email) {
+      try {
+        await client('caregiver').resetPassword({ username: email.trim().toLowerCase() });
+      } catch (e) {
+        // Un correo que no existe responde igual que uno que sí.
+        const flow = toAuthFlowError(e);
+        if (flow.code !== 'invalid_credentials') throw flow;
+      }
+    },
+    async confirmForgotPassword(email, code, newPassword) {
+      const username = email.trim().toLowerCase();
+      const c = client('caregiver');
+      try {
+        await c.confirmResetPassword({ username, confirmationCode: code.trim(), newPassword });
+      } catch (e) {
+        throw e instanceof CognitoAuthError && e.name === 'InvalidPasswordException' ? new AuthFlowError('invalid_new_password') : toAuthFlowError(e);
+      }
+      // Entrar con la nueva y cerrar TODAS las sesiones, también esta.
+      await ready();
+      await exclusive(async () => {
+        for (const role of ROLES) await clearTokens(role);
+        try {
+          const out = await c.signIn({ username, password: newPassword });
+          if (out.isSignedIn) await c.signOut({ global: true });
+        } catch (e) {
+          throw toAuthFlowError(e);
+        } finally {
+          await clearTokens('caregiver').catch(() => undefined);
+          await keys.removeItem(META).catch(() => undefined);
+          set({ status: 'signedOut', role: 'caregiver', reason: null });
+        }
+      });
+    },
+    async changePassword(current, next) {
+      await ready();
+      const s = state;
+      if (s.status !== 'signedIn') throw new AuthFlowError('no_session');
+      try {
+        await client(s.role).updatePassword({ oldPassword: current, newPassword: next });
+      } catch (e) {
+        throw e instanceof CognitoAuthError && e.name === 'InvalidPasswordException' ? new AuthFlowError('invalid_new_password') : toAuthFlowError(e);
+      }
     },
 
     async signOut(reason = 'logout') {

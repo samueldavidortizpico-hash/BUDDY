@@ -1,3 +1,4 @@
+import { SyncNotice } from '@/features/sync/server-notices';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -49,6 +50,7 @@ export default function Summary() {
         {/* Siempre visible, también antes de registrar a la persona: Apariencia y Cerrar sesión viven en Ajustes. */}
         <IconButton icon="settings" label={strings.settings.title} showLabel={false} onPress={() => router.push('/settings' as Href)} />
       </View>
+      <SyncNotice elderId={elder?.id} />
 
       {!ready ? (
         <Appear>

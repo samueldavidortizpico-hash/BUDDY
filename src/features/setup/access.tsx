@@ -15,7 +15,10 @@ import { Card } from '@/components/card';
 import { ConfirmDialog, useToast } from '@/components/feedback';
 import { Field } from '@/components/forms';
 import { Icon } from '@/components/icon';
+import { createTemporaryPassword } from '@/api';
+import { FEATURES } from '@/config/features';
 import { StrengthMeter } from '@/features/auth/strength-meter';
+import { syncNow, useNewElderAccess, useSyncStatus } from '@/sync';
 import { AuthError } from '@/domain/auth';
 import type { Elder } from '@/domain/types';
 import { isAcceptablePassword, isValidEmail, passwordStrength, tempPassword } from '@/domain/validation';
@@ -30,7 +33,124 @@ const E = strings.auth.errors;
 
 type Access = { email: string; revoked: boolean } | null;
 
-export function ElderAccessForm({ elder, onDone, onLater }: { elder: Elder; onDone?: () => void; onLater?: () => void }) {
+export function ElderAccessForm(props: { elder: Elder; onDone?: () => void; onLater?: () => void }) {
+  return FEATURES.serverData ? <ServerElderAccess {...props} /> : <LocalElderAccess {...props} />;
+}
+
+/**
+ * Con servidor: el acceso lo crea el servidor al guardar a la persona (`POST /elders`). Se muestran su código y una contraseña
+ * temporal UNA vez (vence en 24 h; no se guardan). "Contraseña temporal nueva" cierra la sesión en el celular de la persona.
+ */
+function ServerElderAccess({ elder, onDone, onLater }: { elder: Elder; onDone?: () => void; onLater?: () => void }) {
+  const t = useTheme();
+  const s = useStyles();
+  const toast = useToast();
+  const created = useNewElderAccess((a) => (a?.elderId === elder.id ? a : null));
+  const phase = useSyncStatus((x) => x.phase);
+  const [loginId, setLoginId] = useState<string | null | undefined>(undefined);
+  const [temp, setTemp] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!elder.remote) {
+      void syncNow();
+      return;
+    }
+    let alive = true;
+    sessionActions.elderAccess(elder.id).then((a) => alive && setLoginId(a?.email ?? null), () => alive && setLoginId(null));
+    return () => {
+      alive = false;
+    };
+  }, [elder.id, elder.remote]);
+
+  const code = created?.loginId ?? loginId ?? null;
+  const password = created?.temporaryPassword ?? temp;
+
+  const renew = async () => {
+    setConfirming(false);
+    setBusy(true);
+    setProblem(null);
+    try {
+      setTemp(await createTemporaryPassword(elder.id));
+      successHaptic();
+    } catch {
+      warningHaptic();
+      setProblem(A.server.failed);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async (value: string) => {
+    await Clipboard.setStringAsync(value);
+    toast({ message: A.copied, icon: 'check' });
+  };
+
+  if (!elder.remote) {
+    return (
+      <View style={s.stack}>
+        <AppText variant="h1" accessibilityRole="header">{A.title(elder.firstName)}</AppText>
+        <AppText variant="body" color={t.c.muted} accessibilityLiveRegion="polite">
+          {phase === 'offline' || phase === 'error' ? A.server.offline(elder.firstName) : A.server.saving(elder.firstName)}
+        </AppText>
+        {onLater ? <Button label={A.later} variant="ghost" size="md" onPress={onLater} /> : null}
+      </View>
+    );
+  }
+
+  return (
+    <View style={s.stack}>
+      <AppText variant="h1" accessibilityRole="header">{A.title(elder.firstName)}</AppText>
+      <AppText variant="body" color={t.c.muted}>{A.server.how(elder.firstName)}</AppText>
+      <Card style={s.stack}>
+        <AppText variant="caption" color={t.c.muted}>{A.server.code}</AppText>
+        {code ? (
+          <>
+            <AppText variant="h2" selectable accessibilityLabel={code.split('').join(' ')}>{code.toUpperCase()}</AppText>
+            <Button label={A.server.copyCode} icon="copy" variant="tonal" tone="mint" size="md" onPress={() => void copy(code.toUpperCase())} />
+          </>
+        ) : (
+          <AppText variant="secondary">{loginId === undefined ? strings.common.loading : A.server.noCode}</AppText>
+        )}
+      </Card>
+
+      {password ? (
+        <Card variant="tint" tone="mint" style={s.stack}>
+          <AppText variant="h3" accessibilityLiveRegion="polite">{A.tempTitle}</AppText>
+          <AppText variant="secondary">{A.server.tempBody(elder.firstName)}</AppText>
+          <AppText variant="heroL" selectable style={s.temp} accessibilityLabel={password.split('').join(' ')}>{password}</AppText>
+          <Button label={A.copyPassword} icon="copy" variant="tonal" tone="mint" size="md" onPress={() => void copy(password)} />
+          <Button
+            label={A.tempDone}
+            onPress={() => {
+              useNewElderAccess.setState(null);
+              setTemp(null);
+              onDone?.();
+            }}
+          />
+        </Card>
+      ) : (
+        <>
+          <Button label={A.server.renew} icon="lock" variant="tonal" tone="mint" loading={busy} onPress={() => setConfirming(true)} />
+          {onDone ? <Button label={strings.common.continue} trailing="arrow" onPress={onDone} /> : null}
+        </>
+      )}
+      {problem ? <AppText variant="secondaryStrong" color={t.ink.danger} accessibilityLiveRegion="assertive">{problem}</AppText> : null}
+      <ConfirmDialog
+        visible={confirming}
+        title={A.resetTitle}
+        body={A.server.renewBody(elder.firstName)}
+        confirmLabel={A.server.renew}
+        onConfirm={renew}
+        onCancel={() => setConfirming(false)}
+      />
+    </View>
+  );
+}
+
+function LocalElderAccess({ elder, onDone, onLater }: { elder: Elder; onDone?: () => void; onLater?: () => void }) {
   const t = useTheme();
   const s = useStyles();
   const toast = useToast();

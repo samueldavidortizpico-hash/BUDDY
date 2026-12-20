@@ -14,7 +14,13 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const eas = (build: object) => writeFileSync(join(dir, 'eas.json'), JSON.stringify({ build }));
 /** El build que correría en EAS con las variables del servidor `env`. */
-const onEas = (profile: string, env: Record<string, string> = {}) => check(dir, { EAS_BUILD: 'true', EAS_BUILD_PROFILE: profile, ...env })[profile];
+const onEas = (profile: string, env: Record<string, string> = {}) => check(dir, { EAS_BUILD: 'true', EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_BACKEND: 'aws', ...env })[profile];
+
+it('producción en EAS: sin servidor o con la galería de desarrollo, falla', () => {
+  eas({ production: { env: PROD } });
+  expect(onEas('production', { EXPO_PUBLIC_BACKEND: 'local' })).toEqual(['EXPO_PUBLIC_BACKEND debe ser "aws" y es "local"']);
+  expect(onEas('production', { EXPO_PUBLIC_DEV_TOOLS: '1' })).toEqual(['EXPO_PUBLIC_DEV_TOOLS está definida: es solo para capturas de desarrollo']);
+});
 
 it('el eas.json del proyecto está limpio y tiene perfil de producción', () => {
   expect(check(ROOT, {})).toEqual({ development: [], preview: [], production: [] });

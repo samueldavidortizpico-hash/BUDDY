@@ -54,7 +54,8 @@ it('renders caregiver preview without changing the patient, including attempted 
   const before = useDb.getState();
   const screen = await render(<Preview />, { wrapper: RenderProviders });
   expect(screen.getByText('Vista de Rosa')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: strings.elder.help }));
+  // "Pedir ayuda" está apagado (`FEATURES.help`) hasta probar el aviso push real: no se dibuja.
+  expect(screen.queryByRole('button', { name: strings.elder.help })).toBeNull();
   expect(useDb.getState()).toBe(before);
 });
 

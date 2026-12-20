@@ -25,7 +25,7 @@ function resolveProfile(build, name, seen = []) {
 const isTestBuild = (name, profile) => ['development', 'preview'].includes(name) && profile.distribution === 'internal';
 
 /** Problemas de un perfil con las variables que recibiría. Lista vacía: puede compilarse. */
-function problems(name, profile, env) {
+function problems(name, profile, env, onEas = false) {
   const out = [];
   for (const v of ['EXPO_PUBLIC_PLAIN_DEV_DB', 'EXPO_PUBLIC_DEV_SANDBOX']) {
     if (env[v] !== undefined && name !== 'development') out.push(`${v} está definida: es solo para desarrollo`);
@@ -33,10 +33,14 @@ function problems(name, profile, env) {
   if (isTestBuild(name, profile)) return out;
   if (env.EXPO_PUBLIC_BUILD_PROFILE !== 'production') out.push(`EXPO_PUBLIC_BUILD_PROFILE debe ser "production" y es "${env.EXPO_PUBLIC_BUILD_PROFILE ?? ''}"`);
   if ((profile.environment ?? 'production') !== 'production') out.push(`usa las variables de "${profile.environment}", no las de producción`);
+  // Galería de componentes y plan de prueba: solo para capturas, nunca en la tienda.
+  if (env.EXPO_PUBLIC_DEV_TOOLS !== undefined) out.push('EXPO_PUBLIC_DEV_TOOLS está definida: es solo para capturas de desarrollo');
+  // En EAS se ven las variables reales: sin servidor, la app de la tienda guardaría todo solo en el teléfono.
+  if (onEas && env.EXPO_PUBLIC_BACKEND !== 'aws') out.push(`EXPO_PUBLIC_BACKEND debe ser "aws" y es "${env.EXPO_PUBLIC_BACKEND ?? ''}"`);
   for (const p of [profile, profile.android, profile.ios]) {
     if (p?.developmentClient) out.push('developmentClient genera un build de desarrollo (__DEV__ activo)');
     if (/debug/i.test(`${p?.gradleCommand ?? ''} ${p?.buildConfiguration ?? ''}`)) out.push('compila en modo Debug (__DEV__ activo)');
-    if (p?.env && p.env !== profile.env) out.push(...problems(name, { ...profile, android: {}, ios: {} }, { ...env, ...p.env }));
+    if (p?.env && p.env !== profile.env) out.push(...problems(name, { ...profile, android: {}, ios: {} }, { ...env, ...p.env }, onEas));
   }
   return [...new Set(out)];
 }
@@ -59,7 +63,7 @@ function check(root, processEnv) {
   const names = onEas ? [processEnv.EAS_BUILD_PROFILE] : Object.keys(build);
   return Object.fromEntries(names.map((name) => {
     const profile = resolveProfile(build, name);
-    return [name, problems(name, profile, onEas ? { ...readEnvFiles(root), ...profile.env, ...processEnv } : profile.env)];
+    return [name, problems(name, profile, onEas ? { ...readEnvFiles(root), ...profile.env, ...processEnv } : profile.env, onEas)];
   }));
 }
 

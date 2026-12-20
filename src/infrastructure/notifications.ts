@@ -59,15 +59,33 @@ export async function notificationPermission(ask: boolean): Promise<PermissionSt
   return asked.granted ? 'granted' : asked.canAskAgain ? 'undetermined' : 'denied';
 }
 
+/**
+ * Android: los medicamentos van como alarma (`setAlarmClock`): el ahorro de batería de Samsung o Xiaomi no la retrasa.
+ * Necesita el permiso de alarmas exactas (Android 12+); sin él la librería cae sola a la entrega normal, unos minutos tarde.
+ */
+const deliveryFor = (channelId: string) => (channelId === MED_CHANNEL ? ({ delivery: 'alarmClock' } as const) : {});
+
 function toTrigger(t: PlannedNotification['trigger'], channelId: string): Notifications.NotificationTriggerInput {
   switch (t.type) {
     case 'daily':
-      return { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: t.hour, minute: t.minute, channelId };
+      return { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: t.hour, minute: t.minute, channelId, ...deliveryFor(channelId) };
     case 'weekly':
-      return { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: t.weekday, hour: t.hour, minute: t.minute, channelId };
+      return { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: t.weekday, hour: t.hour, minute: t.minute, channelId, ...deliveryFor(channelId) };
     default:
-      return { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(t.date), channelId };
+      return { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(t.date), channelId, ...deliveryFor(channelId) };
   }
+}
+
+/** Android 12+: si los avisos pueden sonar a la hora exacta. En iOS y en Android viejos, siempre. */
+export async function exactAlarmsAllowed(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  return (await Notifications.getExactAlarmPermissionsAsync().catch(() => null))?.granted ?? true;
+}
+
+/** Abre el ajuste del sistema "Alarmas y recordatorios" y vuelve con el resultado. */
+export async function askExactAlarms(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  return (await Notifications.requestExactAlarmPermissionsAsync().catch(() => null))?.granted ?? false;
 }
 
 /**
@@ -158,7 +176,7 @@ export function scheduleServerDoses(elderId: string, doses: { occId: string; due
         await Notifications.scheduleNotificationAsync({
           identifier: id,
           content: { title: 'Hora de tu medicamento', body, sound: true },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: MED_CHANNEL },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: MED_CHANNEL, ...deliveryFor(MED_CHANNEL) },
         });
         result.count++;
         result.until = dueAt;

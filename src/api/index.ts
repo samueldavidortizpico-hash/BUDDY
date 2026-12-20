@@ -7,6 +7,7 @@ import { authService } from '@/auth/instance';
 import { secureKeys } from '@/auth/secure-store';
 import { BACKEND_CONFIG } from '@/config/env';
 
+import { accountApi } from './account';
 import { circleApi } from './circle';
 import { createApiClient, type ApiClient, type ApiRequest } from './client';
 import { consentsApi } from './consents';
@@ -61,7 +62,10 @@ export const { getMedications, saveMedication, deleteMedication, saveSchedule, d
   devices.deviceId().catch(() => undefined),
 );
 
+export const { getEntitlements, deleteMe, cancelMeDeletion, deleteElder, cancelElderDeletion, exportMe, heartbeat } = accountApi(api);
+
 export { ApiError, isApiError, type ApiErrorCode } from './errors';
+export type { Entitlements, PlanCode } from './account';
 export type { ElderLink, Invite, InviteCreated, InviteKind, RedeemInput, Redeemed } from './circle';
 export type { Consent, ConsentType } from './consents';
 export type { DeviceRegistration, RegisterDeviceOptions } from './devices';

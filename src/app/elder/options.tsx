@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
-import { ConfirmDialog } from '@/components/feedback';
+import { revokeConsent } from '@/api';
+import { ConfirmDialog, useToast } from '@/components/feedback';
+import { FEATURES } from '@/config/features';
 import { Chip } from '@/components/forms';
 import { Icon, type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
@@ -34,6 +36,8 @@ export default function ElderOptions() {
   const elderId = user?.role === 'elder' ? (user.elderId ?? null) : handoffId;
   const elder = useDb((x) => (elderId ? x.elders[elderId] : undefined));
   const [confirm, setConfirm] = useState(false);
+  const [stopSharing, setStopSharing] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   if (!elder) return null;
   // Solo apariencia: la rutina la define el administrador (docs/DECISIONS.md, V4).
@@ -63,9 +67,25 @@ export default function ElderOptions() {
           </View>
         </View>
 
+        {/* Con servidor: solo él decide si su familia ve sus datos, y puede dejar de compartir cuando quiera. */}
+        {FEATURES.serverData && user?.role === 'elder' ? <Button label={O.stopSharing} icon="lock" variant="outline" onPress={() => setStopSharing(true)} /> : null}
         <Button label={strings.adminAccess.signOut} icon="logout" variant="danger" onPress={() => setConfirm(true)} />
         {error ? <AppText accessibilityRole="alert" color={t.ink.danger}>{error}</AppText> : null}
       </View>
+      <ConfirmDialog
+        visible={stopSharing}
+        title={O.stopSharingTitle}
+        body={O.stopSharingBody}
+        confirmLabel={O.stopSharing}
+        onCancel={() => setStopSharing(false)}
+        onConfirm={async () => {
+          setStopSharing(false);
+          await revokeConsent('CARE_DATA').then(
+            () => toast({ message: O.stopSharingDone, icon: 'check' }),
+            () => setError(O.stopSharingError),
+          );
+        }}
+      />
       <ConfirmDialog
         visible={confirm}
         title={strings.adminAccess.signOutTitle}

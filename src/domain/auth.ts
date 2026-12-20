@@ -35,6 +35,10 @@ export type AuthErrorCode =
   | 'forbidden'
   /** La cuenta se creó pero el servidor exige confirmar el correo: todavía no hay sesión. */
   | 'confirm_email'
+  /** Primer inicio del adulto mayor con contraseña temporal: falta crear la suya (`completeNewPassword`). */
+  | 'new_password'
+  /** El código del correo no coincide o venció. */
+  | 'invalid_code'
   | 'network'
   | 'unknown';
 
@@ -80,5 +84,10 @@ export interface AuthService {
   switchToManaged?(elderId: string, password: string): Promise<AuthUser>;
   returnToOwner?(password: string, email?: string): Promise<AuthUser>;
   regenerateRecoveryCode?(password: string): Promise<string>;
+  /** Servidor: confirmar el correo con su código y entrar. */
+  confirmSignUp?(input: { name: string; email: string; password: string; code: string }): Promise<AuthUser>;
+  resendSignUpCode?(email: string): Promise<void>;
+  /** Servidor: primer inicio del adulto mayor (después de `new_password`). */
+  completeNewPassword?(password: string): Promise<AuthUser>;
   recoverWithCode?(input: { email: string; code: string; next: string }): Promise<void>;
 }

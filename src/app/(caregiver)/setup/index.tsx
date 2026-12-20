@@ -11,6 +11,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { renamedElderId } from '@/infrastructure/local/db';
 import type { Elder } from '@/domain/types';
 import {
   useAlertsStep,
@@ -51,7 +52,8 @@ export default function ElderSetup() {
   const elders = useElders();
   const pendingElder = params.new ? null : (elders.find((e) => e.id === params.elderId) ?? elders.find((e) => !e.setupDone) ?? null);
   const [elderId, setElderId] = useState<string | null>(pendingElder?.id ?? null);
-  const elder = elders.find((e) => e.id === elderId) ?? null;
+  // Con servidor, la persona recibe su id definitivo al guardarse (`POST /elders`): se sigue con el nuevo.
+  const elder = elders.find((e) => e.id === (elderId && renamedElderId(elderId))) ?? null;
   // Rápido al registrar por primera vez; completo al editar a alguien ya registrado o al abrir un paso concreto.
   const [order] = useState<StepKey[]>(() => (pendingElder?.setupDone || params.step ? FULL : QUICK));
   const TOTAL = order.length;

@@ -194,6 +194,10 @@ export interface Actor {
 
 let authorResolver: () => string | null = () => null;
 
+/** Ids de persona que el servidor reemplazó en esta sesión (`rekeyElder`): una pantalla abierta con el viejo sigue al nuevo. */
+const renamed = new Map<string, string>();
+export const renamedElderId = (id: string): string => renamed.get(id) ?? id;
+
 /**
  * Metadatos que solo escribe la base: un caso de uso no puede cambiar el dueño, la persona, el autor, las fechas, la
  * versión, el estado de sincronización ni el borrado lógico (para eso están `remove` y `restore`). Auditoría
@@ -367,6 +371,7 @@ export const db = {
    * al id nuevo. Contrato interno de la sincronización: no pasa por la frontera.
    */
   rekeyElder(from: string, to: string) {
+    renamed.set(from, to);
     useDb.setState((s) => {
       const next: Partial<DbState> = {};
       for (const c of COLLECTIONS) {

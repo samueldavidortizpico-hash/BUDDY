@@ -113,6 +113,23 @@ export const sessionActions = {
     if (!service.regenerateRecoveryCode) throw new AuthError('not_configured', 'La recuperación por correo requiere backend.');
     return service.regenerateRecoveryCode(password);
   },
+  /** Servidor: código del correo después de `signUp` (que lanza `confirm_email`). */
+  confirmSignUp: async (input: { name: string; email: string; password: string; code: string }) => {
+    const service = getAuthService();
+    if (!service.confirmSignUp) throw new AuthError('not_configured', 'Esta cuenta no necesita código.');
+    const user = await service.confirmSignUp(input);
+    setUser(user);
+    return user;
+  },
+  resendSignUpCode: (email: string) => getAuthService().resendSignUpCode?.(email) ?? Promise.resolve(),
+  /** Servidor: primer inicio del adulto mayor (después de `new_password`). */
+  completeNewPassword: async (password: string) => {
+    const service = getAuthService();
+    if (!service.completeNewPassword) throw new AuthError('not_configured', 'Esta cuenta no necesita una contraseña nueva.');
+    const user = await service.completeNewPassword(password);
+    setUser(user);
+    return user;
+  },
   recoverWithCode: async (input: { email: string; code: string; next: string }) => {
     const service = getAuthService();
     if (!service.recoverWithCode) throw new AuthError('not_configured', 'Usa la recuperación por correo del proveedor.');

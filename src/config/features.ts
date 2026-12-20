@@ -20,8 +20,12 @@ import { BACKEND_CONFIG } from './env';
  *   Solo en desarrollo, EXPO_PUBLIC_PLAIN_DEV_DB=1 abre OTRA base sin cifrar (`buddy.db.dev`) para datos [PRUEBA]. En un
  *   build de producción no tiene efecto: `__DEV__` es falso y ese código ni siquiera entra en el paquete
  *   (`npm run check:encryption`).
- * - `paidPlans`: planes de pago y pantalla de compra. APAGADA en la V1 (decisión 2026-12-11): todo incluido y gratis,
- *   sin planes a la vista. El código de planes y RevenueCat se conserva para encenderla después.
+ * - `paidPlans`: planes a la vista. ENCENDIDA con servidor (producción, 2026-12-19): "Tu plan" lee `GET /me/entitlements`
+ *   (plan, topes y funciones) y la app no escribe precios. Sin servidor sigue apagada: no hay de dónde leer el plan, y la
+ *   pantalla vieja tiene precios escritos a mano. Lo de seguridad nunca depende del plan.
+ * - `checkout`: botón para pagar o cambiar de plan. APAGADO hasta elegir el proveedor de pagos.
+ * - `help`: botón "Pedir ayuda" del adulto mayor. APAGADO hasta probar el aviso push real en celulares (`POST /me/help`): un
+ *   botón que no avisa a nadie sería peor que no tenerlo.
  * - `devTools` (V4.3): galería de componentes y selector de plan de prueba. Solo en desarrollo, o al exportar para las
  *   capturas con EXPO_PUBLIC_DEV_TOOLS=1. Nunca en una compilación de tienda.
  * - `displacedDevice`: si los avisos del adulto mayor pasaron a otro celular (`activeDevice` en `GET /me`, contrato 0.9.0),
@@ -36,7 +40,9 @@ export const FEATURES = {
   foodAnalysis: false,
   watch: false,
   location: false,
-  paidPlans: false,
+  paidPlans: BACKEND_CONFIG.backend === 'aws',
+  checkout: false,
+  help: false,
   displacedDevice: true,
   encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',
