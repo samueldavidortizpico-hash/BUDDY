@@ -1,7 +1,7 @@
 /** Plan, borrado con plazo y exportación de los datos (contrato 0.17.0 a 0.19.0). Todos los planes. */
 import type { ApiClient } from './client';
 import { ApiError } from './errors';
-import { bool, nothing, num, nullable, object, oneOf, optional, str } from './parse';
+import { bool, list, nothing, num, nullable, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type PlanCode = 'GRATIS' | 'PLUS' | 'SALUD' | 'FAMILIAR';
@@ -15,6 +15,8 @@ export interface Entitlements {
   features: Record<string, boolean>;
   /** Topes: adultos mayores por cuenta; familiares y enfermeras por adulto mayor. Nunca copiarlos en la app. */
   limits: { elders: number; family: number; nurses: number };
+  /** 1.0.0, solo el cuidador: personas suyas que pasan del tope del plan. Recordar, confirmar, ayuda y alertas siguen igual. */
+  pausedElderIds?: string[];
 }
 
 const parseFeatures = (v: unknown): Record<string, boolean> => {
@@ -26,6 +28,7 @@ const parseEntitlements = object<Entitlements>({
   validUntil: optional(nullable(str)),
   features: parseFeatures,
   limits: object<Entitlements['limits']>({ elders: num, family: num, nurses: num }),
+  pausedElderIds: optional(list(str)),
 });
 const parseDeletion = object<{ deletionAt: string }>({ deletionAt: str });
 /** El archivo tal cual: lo guarda la persona donde elija; la app no lo interpreta. */

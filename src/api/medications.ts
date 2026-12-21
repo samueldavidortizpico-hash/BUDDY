@@ -11,6 +11,7 @@
  * - `OCCURRENCE_FUTURE_DAY`: la toma es de mañana en adelante, según el día del adulto mayor. Nada cambió: mostrar
  *   `FUTURE_DAY_MESSAGE` y no repetir. No debería llegar: los botones van solo si `localDate <= today`.
  */
+import { parseStock, type Stock } from './care-plan';
 import type { ApiClient } from './client';
 import { list, nothing, num, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
@@ -64,7 +65,8 @@ export interface Medications {
   configVersion: number;
   /** Zona del adulto mayor. Rige todas las horas. */
   timeZone: string;
-  medications: (Medication & { schedules: Schedule[] })[];
+  /** `stock`: solo si se cuentan sus existencias (contrato 0.15.0). */
+  medications: (Medication & { schedules: Schedule[]; stock?: Stock })[];
 }
 
 /** Una toma. Copia el medicamento de ese momento: el historial no cambia aunque luego se edite o se borre. */
@@ -122,7 +124,7 @@ const parseScheduleSaved = object<ScheduleSaved>({ ...schedule, appliesFrom: str
 const parseMedications = object<Medications>({
   configVersion: num,
   timeZone: str,
-  medications: list(object<Medications['medications'][number]>({ ...medication, schedules: list(object<Schedule>(schedule)) })),
+  medications: list(object<Medications['medications'][number]>({ ...medication, schedules: list(object<Schedule>(schedule)), stock: optional(parseStock) })),
 });
 const parseOccurrence = object<Occurrence>({
   occId: str,

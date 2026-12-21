@@ -89,3 +89,13 @@ describe('elderNow', () => {
     expect(kinds([rem('simple')])).toMatchObject({ kind: 'reminder' });
   });
 });
+
+describe('chequeo con servidor (contrato, preguntas versión 1)', () => {
+  const c = (over: object) => ({ ...meta, id: 'c', date: '2026-10-11', mood: null, sleep: null, unwell: null, ...over });
+  it('pregunta cómo se siente, si ya comió y si quiere que lo llamen; nunca por el sueño', () => {
+    const steps = [c({}), c({ mood: 'good' }), c({ mood: 'good', ate: false }), c({ mood: 'good', ate: false, wantsCall: true })].map(
+      (checkin) => elderNow(base({ checkinTime: '09:00', serverCheckin: true, checkin })).now,
+    );
+    expect(steps.map((n) => (n?.kind === 'checkin' ? n.step : null))).toEqual(['mood', 'ate', 'call', null]);
+  });
+});

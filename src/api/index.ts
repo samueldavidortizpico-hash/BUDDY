@@ -8,6 +8,8 @@ import { secureKeys } from '@/auth/secure-store';
 import { BACKEND_CONFIG } from '@/config/env';
 
 import { accountApi } from './account';
+import { alertsApi } from './alerts';
+import { carePlanApi } from './care-plan';
 import { circleApi } from './circle';
 import { createApiClient, type ApiClient, type ApiRequest } from './client';
 import { consentsApi } from './consents';
@@ -62,12 +64,19 @@ export const { getMedications, saveMedication, deleteMedication, saveSchedule, d
   devices.deviceId().catch(() => undefined),
 );
 
+export const { saveStock, getAppointments, saveAppointment, deleteAppointment, getSummary } = carePlanApi(api);
+export const { requestHelp, saveCheckin, getCheckins, getAlerts, markAlert, getTrustedContact, saveTrustedContact, deleteTrustedContact } = alertsApi(api);
+export { consentProof, getAppConfig, textHash, type AppConfig, type PlanInfo } from './app-config';
+
 export const { getEntitlements, deleteMe, cancelMeDeletion, deleteElder, cancelElderDeletion, exportMe, heartbeat } = accountApi(api);
 
 export { ApiError, isApiError, type ApiErrorCode } from './errors';
 export type { Entitlements, PlanCode } from './account';
 export type { ElderLink, Invite, InviteCreated, InviteKind, RedeemInput, Redeemed } from './circle';
-export type { Consent, ConsentType } from './consents';
+export type { Consent, ConsentType, GrantInput } from './consents';
+export type { AlertKind, HelpResult, ServerAlert, TrustedContact, TrustedContactInput } from './alerts';
+export { ALERT_KINDS } from './alerts';
+export type { Appointment as ServerAppointment, AppointmentInput, Appointments, Checkin, CheckinAnswers, DaySummary, Stock, StockInput } from './care-plan';
 export type { DeviceRegistration, RegisterDeviceOptions } from './devices';
 export type { Elder, ElderCreated, ElderPatch, Gender } from './elders';
 export type { Link, LinkRole, Locale, Me, MeInput, MeResult, Profile } from './me';

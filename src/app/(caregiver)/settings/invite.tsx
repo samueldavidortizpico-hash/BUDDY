@@ -11,6 +11,8 @@ import { Segmented } from '@/components/forms';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { PlusLock } from '@/components/plus-lock';
+import { FEATURES } from '@/config/features';
+import { ServerCircle } from '@/features/care/server-circle';
 import { checkInvite, inviteLink as link, type Invite, type InviteRole } from '@/domain/invites';
 import { useDb } from '@/infrastructure/local/db';
 import { strings } from '@/i18n';
@@ -41,6 +43,14 @@ export default function InviteScreen() {
   const [created, setCreated] = useState<Invite | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   if (!elder) return null;
+  // Modo servidor (fase F): invitaciones, vínculos y contacto de confianza del servidor.
+  if (FEATURES.serverData && elder.remote) {
+    return (
+      <ScreenContainer header={<ScreenHeader title={I.title} fallback="/settings/people" />}>
+        <ServerCircle elderId={elder.id} name={elder.firstName} />
+      </ScreenContainer>
+    );
+  }
   const mine = list.filter((i) => i.elderId === elder.id).reverse();
 
   return (

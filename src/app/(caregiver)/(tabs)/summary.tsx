@@ -1,3 +1,6 @@
+import { FEATURES } from '@/config/features';
+import { ServerDaySummary } from '@/features/care/server-alerts';
+import { RedeemInviteCard } from '@/features/care/server-circle';
 import { SyncNotice } from '@/features/sync/server-notices';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -62,6 +65,7 @@ export default function Summary() {
               {S.emptyBody}
             </AppText>
             <HowItWorks />
+            {elder ? null : <RedeemInviteCard />}
             <Button
               label={elder ? S.resume : S.steps.register}
               variant="primary"
@@ -75,6 +79,7 @@ export default function Summary() {
         <View style={s.stack}>
           <PersonCard name={ready.firstName} onPress={() => router.push('/preview' as Href)} onSwitch={elders.length > 1 ? () => setPicker(true) : undefined} />
           <StatusHero elder={ready} phone={ready.phone} />
+          {FEATURES.serverData && ready.remote ? <ServerDaySummary elderId={ready.id} name={ready.firstName} /> : null}
           {/* Las novedades no se riegan por el Inicio: una sola fila ordenada que abre la lista completa. */}
           {unread ? <NewsRow count={unread} latest={items[0]?.title} onPress={() => router.push('/alerts' as Href)} /> : null}
           <TodayTiles elder={ready} />

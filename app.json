@@ -37,7 +37,8 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.ACTIVITY_RECOGNITION"
       ]
     },
     "web": {
@@ -96,7 +97,8 @@
       [
         "expo-notifications",
         {
-          "color": "#174A59"
+          "color": "#174A59",
+          "icon": "./assets/images/android-icon-monochrome.png"
         }
       ],
       [

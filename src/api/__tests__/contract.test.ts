@@ -40,6 +40,7 @@ it('la app conoce exactamente los códigos de error del contrato', () => {
   expect([...codes].sort()).toEqual([...SERVER_ERROR_CODES].sort());
 });
 
-it('la app conoce las 47 rutas del contrato', () => {
+it('la app conoce las 48 rutas del contrato 1.0.0', () => {
+  expect(yaml).toMatch(/\n  version: 1\.0\.0\n/);
   expect([...declared].filter((r) => !Object.values(ROUTES).includes(r as never))).toEqual([]);
 });

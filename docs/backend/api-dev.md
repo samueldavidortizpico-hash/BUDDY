@@ -4,8 +4,10 @@ Entorno **dev** con datos de prueba `[PRUEBA]` solamente. Contrato completo: [op
 
 ## Para la app
 
-**Contrato 0.19.0, versión `6c27e00`: desplegado en dev el 2026-12-16.** Las 44 rutas están activas: ninguna responde ya `404` por falta de despliegue.
-Probado en dev con envío simulado: 229 de 229. Falta ver el aviso de ayuda con nombre en un celular de verdad.
+**Contrato 0.23.0, versión `ae5628e`: desplegado en dev el 2026-12-20.** Las 48 rutas están activas: ninguna responde ya `404` por falta de despliegue. Guía para la app: [contrato-para-app.md](contrato-para-app.md).
+Probado en dev con envío simulado: 246 de 247 comprobaciones de humo (detalle en `cambios-aws.md`, 2026-12-20). Falta ver el aviso de ayuda con nombre en un celular de verdad.
+**Nuevo en 0.22.0: tope de 120 peticiones por minuto y cuenta.** `429 THROTTLED` trae `Retry-After` en segundos: esperar eso y repetir. Pedir ayuda, confirmar una toma y el latido no tienen ese tope.
+Al volver la red, conviene releer **una vez al final** y no después de cada cambio.
 Solo añade: lo que la app ya usaba no cambia. Detalle de la ayuda en [Ayuda y alertas](#ayuda-y-alertas-etapa-3-contrato-0100).
 
 | Ruta | Quién | Petición | Respuesta `200` (resumida) |
@@ -227,7 +229,7 @@ pide solo el `loginId` de 10 caracteres y añade el dominio).
 | API | `401` (con o sin `code`) | access vencido, inválido o ID token | renovar una vez y reintentar; si la renovación falla, a inicio |
 | API | `403 PROFILE_NOT_FOUND` | cuidador sin perfil | `PUT /me` o canje con `displayName` |
 | API | `403 ROLE_NOT_ALLOWED` | rol y cliente no coinciden | cerrar sesión; inicio del rol correcto |
-| API | `429` | límite del stage o contador de una ruta | esperar y reintentar más tarde, sin bucle |
+| API | `429` | límite de la API, de la cuenta (120 por minuto) o de una ruta | esperar lo que diga `Retry-After`, o 5 s si no viene, sin bucle |
 | Renovación | `RefreshTokenReuseException` | se usó un refresh ya rotado fuera de la gracia, o se perdió el último | borrar tokens; a inicio (el adulto mayor necesita al cuidador) |
 | Renovación | `NotAuthorizedException` | refresh revocado (contraseña temporal, cierre global) o vencido (365 d / 30 d) | borrar tokens; a inicio |
 | Inicio | `NotAuthorizedException` | contraseña o usuario incorrectos (el cliente no revela si el usuario existe), contraseña temporal vencida, o sesión del reto vencida | mensaje genérico; si es el adulto mayor, pedir al ADMIN una contraseña temporal nueva |
@@ -302,7 +304,7 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
   nada del adulto mayor hasta que él acepte el consentimiento (`403 CONSENT_PENDING`).
 - Un usuario autenticado en Cognito pero **sin perfil en BUDDY** recibe `403 PROFILE_NOT_FOUND` en todas las rutas protegidas,
   salvo `PUT /me`, que crea su perfil de cuidador.
-- Límite del stage: 10 peticiones/s, ráfaga de 20. Por encima, `429`.
+- Límite del stage: 10 peticiones/s, ráfaga de 20. Por encima, `429`. Por cuenta: 120 por minuto, con `THROTTLED` y `Retry-After`.
 
 ## Celular activo del adulto mayor (contrato 0.9.0)
 

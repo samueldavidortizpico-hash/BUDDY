@@ -34,6 +34,9 @@ export interface RemoteRef {
   /** Medicamentos: su horario en el servidor (uno por medicamento). */
   schedId?: string;
   schedVersion?: number;
+  /** Medicamentos: existencias en el servidor (contrato 0.15.0). `stockQty` es la última cantidad que se sabe igual allá. */
+  stockVersion?: number;
+  stockQty?: number | null;
 }
 
 /** V4.3: `nurse` = enfermera o cuidadora invitada por el administrador (plan Salud). */
@@ -309,6 +312,9 @@ export interface CheckinAnswer extends SyncMeta {
   sleep: Answer3 | null;
   /** ¿Tiene algún malestar? */
   unwell: boolean | null;
+  /** Modo servidor (contrato, preguntas versión 1): ¿ya comiste algo? y ¿quieres que te llamen? Ahí no se pregunta por el sueño. */
+  ate?: boolean | null;
+  wantsCall?: boolean | null;
   /** Respuestas exactas de automatizaciones, además de las métricas diarias ya normalizadas. */
   /** `waterEntryId`: el vaso que esa respuesta sumó (para no sumarlo dos veces ni dejarlo si la respuesta cambia). */
   automationAnswers?: Record<string, { answer: string; respondedAt: Timestamp; waterEntryId?: string }>;

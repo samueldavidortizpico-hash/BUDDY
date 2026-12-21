@@ -17,6 +17,9 @@ import { ToastProvider } from '@/components/feedback';
 import { ErrorState } from '@/components/states';
 import { BACKEND_CONFIG } from '@/config/env';
 import { BootScreen } from '@/features/boot/boot-screen';
+import { FEATURES } from '@/config/features';
+import { notificationsSupported } from '@/infrastructure/notifications';
+import { PushRouter } from '@/features/boot/push-router';
 import { UpdateGate } from '@/features/boot/update-gate';
 import { db, useOpenFailure } from '@/infrastructure/local/db';
 import { startOver, startSession, useSession } from '@/state/session';
@@ -102,6 +105,7 @@ function ThemedStack() {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="legal/[doc]" options={{ presentation: 'modal', animation: reduce ? 'fade' : 'slide_from_bottom', animationDuration: reduce ? motion.reduced : motion.sheet }} />
       </Stack>
+      {FEATURES.serverData && notificationsSupported ? <PushRouter /> : null}
     </>
   );
 }

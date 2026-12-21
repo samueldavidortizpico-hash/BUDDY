@@ -25,12 +25,13 @@ La persona creada en el celular recibe el id del servidor al guardarse (`POST /e
 | A | Capa de datos: caché, cola, conflictos, orquestador | Hecha, con pruebas (`src/sync/__tests__`) |
 | B | Sesión por rol, perfil, alta del adulto mayor y su acceso, consentimiento | Hecha. **Falta probar en celular** |
 | C | Medicamentos con su horario, tomas del servidor, marcar sin red | Hecha. **Falta probar en celular** |
-| D | Existencias (`PUT …/stock`) y citas | Pendiente: espera la prueba de A–C |
-| E | Resumen del día (`GET …/summary`), historial de más de 3 días | Pendiente |
-| F | Chequeo diario, alertas del servidor, contacto de confianza, invitaciones y vínculos | Pendiente |
+| D | Existencias (`PUT …/stock`, las cuenta y descuenta el servidor) y citas | Hecha (`src/sync`). **Falta probar en celular** |
+| E | Resumen del día (`GET …/summary`, tarjeta "Hoy, según BUDDY") e historial de 30 días en la caché | Hecha. **Falta probar en celular** |
+| F | Chequeo diario (3 preguntas del servidor), alertas del servidor, contacto de confianza, invitaciones, vínculos y canje de código | Hecha (`src/features/care`). **Falta probar en celular** |
 
-Hasta D–F, en modo servidor siguen **solo en este celular**: existencias, citas, agua, comidas, actividades, contactos,
-chequeo y alertas locales. La enfermera (`nurse`) no tiene sesión de servidor todavía.
+Siguen **solo en este celular**: agua, comidas, actividades, contactos y médico/teléfono/preguntas de las citas. La enfermera
+(`nurse`) no tiene sesión de servidor todavía. El botón de ayuda solo existe en el build `development`. Prueba completa con dos
+celulares: `docs/PRUEBA_CELULAR.md`.
 
 ## Prueba en celular (A–C), iPhone y Android
 

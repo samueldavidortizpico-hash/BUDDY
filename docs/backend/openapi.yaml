@@ -5,7 +5,7 @@ openapi: 3.0.3
 # obligatorio en cada ruta protegida y se escribe en una sola línea.
 info:
   title: BUDDY API
-  version: 0.22.0
+  version: 1.0.0
   description: Primer corte, etapa 2 (entregas D, E y F), etapa 3 (ayuda y alertas, con envío simulado) y etapa 4 (chequeo diario y latido del celular). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
@@ -146,6 +146,9 @@ components:
         type: { type: string, enum: [CARE_DATA, TRUSTED_CONTACT] }
         status: { type: string, enum: [NONE, GRANTED, REVOKED] }
         textVersion: { type: string, nullable: true }
+        textHash: { type: string, nullable: true, description: "0.23.0. sha256 del texto aceptado; null en los aceptados antes." }
+        currentTextVersion: { type: string, description: "0.23.0. La versión vigente del texto." }
+        needsRenewal: { type: boolean, description: "0.23.0. true = el texto cambió desde que lo aceptó: la app se lo vuelve a pedir. Mientras tanto el anterior sigue valiendo." }
         grantedAt: { type: string, nullable: true, format: date-time }
         revokedAt: { type: string, nullable: true, format: date-time }
     ConsentIn:
@@ -154,6 +157,7 @@ components:
       required: [textVersion]
       properties:
         textVersion: { type: string, pattern: "^[\\w.-]{1,32}$", description: Versión del texto que el adulto mayor leyó. }
+        textHash: { type: string, pattern: "^[0-9a-f]{64}$", description: "0.23.0, opcional. sha256 del texto exacto que vio. Si es la versión vigente y no coincide con el de GET /app-config: 409 CONFLICT." }
         contactId: { type: string, format: uuid, description: "Obligatorio con TRUSTED_CONTACT, prohibido con CARE_DATA: el contacto que vio al aceptar. Si ya es otro, 409 VERSION_CONFLICT." }
     TrustedContactIn:
       type: object
@@ -229,6 +233,8 @@ components:
         isPrimary: { type: boolean }
         status: { type: string, enum: [PENDING, ACTIVE] }
         escalationOrder: { type: integer }
+        paused: { type: boolean, description: "0.23.0. FAMILY o NURSE que pasa del tope del plan del ADMIN (los más nuevos). Solo se marca: sigue recibiendo alertas y ayuda." }
+        hasDevice: { type: boolean, description: "0.23.0. false = no tiene ningún celular registrado: no le llega ninguna alerta. La app lo muestra al ADMIN." }
     PrimaryIn:
       type: object
       additionalProperties: false
@@ -426,6 +432,7 @@ components:
       properties:
         plan: { type: string, enum: [GRATIS, PLUS, SALUD, FAMILIAR] }
         validUntil: { type: [string, "null"], format: date-time, description: "Solo para el cuidador. Puede estar en el pasado: entonces plan es GRATIS." }
+        pausedElderIds: { type: array, items: { type: string }, description: "0.23.0. Solo para el cuidador: adultos mayores suyos que pasan del tope del plan (los más nuevos). No usan funciones de plan (PLAN_REQUIRED); recordar, confirmar, ayuda y alertas siguen igual y nada se borra." }
         features:
           type: object
           description: Las cuatro primeras son de seguridad y siempre son true. Puede traer claves nuevas; ignorar las que la app no conozca.
@@ -456,7 +463,8 @@ components:
           enum: [SENT, NO_DEVICES, PENDING, NO_CONSENT]
           description: >
             SENT = el servicio de envío aceptó el aviso para al menos una persona; NO significa que lo recibió ni que lo vio.
-            NO_DEVICES = nadie tiene un celular registrado. PENDING = el envío falló y se reintentará. NO_CONSENT = la ayuda quedó
+            NO_DEVICES = nadie tiene un celular registrado. PENDING = el envío falló y se reintentará. Si nadie la atiende, el aviso
+            se repite a todos a los 2 y a los 5 min (0.23.0), y no más. NO_CONSENT = la ayuda quedó
             registrada pero no se avisa a nadie. En todo lo que no sea SENT, la app ofrece llamar por teléfono.
         notifiedPeople: { type: integer, description: A cuántas personas se les envió. }
         simulated: { type: boolean, description: "true = no salió ningún aviso real (dev)." }
@@ -473,12 +481,12 @@ components:
       required: [alertId, kind, openedAt, state, seenBy, ackedBy]
       properties:
         alertId: { type: string }
-        kind: { type: string, enum: [UNCONFIRMED, HELP, CALL, PERMISSION, SILENCE, SESSION_EXPIRING, LOW_STOCK, DEVICE_LOST], description: "DEVICE_LOST = solo la ve el ADMIN: el único celular del adulto mayor dejó de admitir avisos (la app se desinstaló o se reinstaló) y ya no le llega ninguno; hay que abrir la app en su celular. LOW_STOCK = solo la ve el ADMIN: quedan pocas existencias de los medicamentos de medIds. CALL = en el chequeo diario pidió que lo llamen. PERMISSION = su celular tiene apagadas las notificaciones: no suena ningún recordatorio. SILENCE = el celular lleva 24 h sin comunicarse; nunca decir que a la persona le pasó algo. SESSION_EXPIRING = solo la ve el ADMIN: la sesión del celular está por vencer y hay que volver a iniciarla. Habrá más: la app muestra como genérico el que no conozca." }
+        kind: { type: string, enum: [UNCONFIRMED, HELP, CALL, PERMISSION, SILENCE, SESSION_EXPIRING, LOW_STOCK, DEVICE_LOST, CAREGIVER_NO_DEVICE], description: "CAREGIVER_NO_DEVICE (0.23.0) = la ven FAMILY y NURSE: el cuidador principal (caregiver) no tiene ningún celular registrado y no le llega ninguna alerta; se repite una vez por semana mientras siga así. DEVICE_LOST = solo la ve el ADMIN: el único celular del adulto mayor dejó de admitir avisos (la app se desinstaló o se reinstaló) y ya no le llega ninguno; hay que abrir la app en su celular. LOW_STOCK = solo la ve el ADMIN: quedan pocas existencias de los medicamentos de medIds. CALL = en el chequeo diario pidió que lo llamen. PERMISSION = su celular tiene apagadas las notificaciones: no suena ningún recordatorio. SILENCE = el celular lleva 24 h sin comunicarse; nunca decir que a la persona le pasó algo. SESSION_EXPIRING = solo la ve el ADMIN: la sesión del celular está por vencer y hay que volver a iniciarla. Habrá más: la app muestra como genérico el que no conozca." }
         openedAt: { type: string, format: date-time }
         state:
           type: string
           enum: [OPEN, ACKED, RESOLVED]
-          description: ACKED = alguien la atendió. RESOLVED = nadie la atendió, pero ya no hace falta: no quedan tomas sin respuesta a esa hora (UNCONFIRMED), las notificaciones volvieron a encenderse (PERMISSION), el celular volvió a comunicarse (SILENCE), hay otra vez un celular registrado (DEVICE_LOST) o se inició una sesión nueva (SESSION_EXPIRING).
+          description: ACKED = alguien la atendió. RESOLVED = nadie la atendió, pero ya no hace falta: no quedan tomas sin respuesta a esa hora (UNCONFIRMED), las notificaciones volvieron a encenderse (PERMISSION), el celular volvió a comunicarse (SILENCE), hay otra vez un celular registrado (DEVICE_LOST), el cuidador principal volvió a registrar uno o ya es otro (CAREGIVER_NO_DEVICE) o se inició una sesión nueva (SESSION_EXPIRING).
         dueAt: { type: string, format: date-time, description: Solo UNCONFIRMED. Hora de las tomas. }
         pendingDoses: { type: integer, description: "Solo UNCONFIRMED. Tomas de esa hora que siguen sin respuesta, aunque la alerta esté atendida." }
         presses: { type: integer, description: Solo HELP. Veces que se pulsó el botón. }
@@ -487,6 +495,10 @@ components:
         sessionExpiresAt: { type: string, format: date-time, description: Solo SESSION_EXPIRING. Cuándo vence la sesión. }
         medIds: { type: array, items: { type: string, format: uuid }, description: "Solo LOW_STOCK. La alerta queda RESOLVED cuando el ADMIN vuelve a contar todos." }
         checkinDate: { type: string, format: date, description: Solo CALL. Día del chequeo en que lo pidió. }
+        caregiver:
+          type: object
+          description: Solo CAREGIVER_NO_DEVICE. El cuidador principal sin celular.
+          properties: { userId: { type: string }, displayName: { type: string, nullable: true } }
         seenBy: { type: array, items: { $ref: "#/components/schemas/AlertPerson" } }
         ackedBy:
           nullable: true
@@ -580,6 +592,42 @@ paths:
                 properties:
                   status: { type: string, enum: [ok] }
                   version: { type: string, description: commit desplegado }
+  /app-config:
+    get:
+      security: []
+      summary: "0.23.0. Público, sin datos de usuarios. Lo que la app lee al abrir: versión mínima, planes y textos de consentimiento vigentes."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [apiVersion, minAppVersion, plans, consents, payments]
+                properties:
+                  apiVersion: { type: string, description: Versión de este contrato. }
+                  minAppVersion:
+                    type: object
+                    description: Si la versión de la app es menor, la app pide actualizar y no sigue.
+                    properties: { ios: { type: string }, android: { type: string } }
+                  plans:
+                    type: array
+                    description: "Catálogo: qué incluye y cuánto admite cada plan, de menor a mayor. Sin precios: los pone la tienda."
+                    items:
+                      type: object
+                      properties:
+                        plan: { type: string, enum: [GRATIS, PLUS, SALUD, FAMILIAR] }
+                        features: { type: object, additionalProperties: { type: boolean } }
+                        limits: { type: object, properties: { elders: { type: integer }, family: { type: integer }, nurses: { type: integer } } }
+                  consents:
+                    type: object
+                    description: "Por tipo (CARE_DATA, TRUSTED_CONTACT): textVersion vigente y sha256 del texto exacto (null = aún sin fijar). Si el aceptado es otro, needsRenewal en GET /me/consents/{type}."
+                    additionalProperties:
+                      type: object
+                      properties: { textVersion: { type: string }, sha256: { type: string, nullable: true } }
+                  payments:
+                    type: object
+                    properties: { enabled: { type: boolean, description: "false: no hay compras; el plan lo asigna el equipo." } }
   /me:
     get:
       x-authz: { ADMIN: allow, FAMILY: allow, NURSE: allow, ELDER: allow }

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { getConsent, grantConsent, type Consent } from '@/api';
+import { consentProof, getConsent, grantConsent, type Consent } from '@/api';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -15,8 +15,12 @@ import { FEATURES } from '@/config/features';
 import { clearSyncNotices, syncNow, useSyncStatus } from '@/sync';
 import { spacing } from '@/theme';
 
-/** Versión del texto de abajo. Si el texto cambia, cambia la versión: el servidor guarda cuál aceptó. */
-export const CARE_DATA_TEXT_VERSION = 'care-data-es-1';
+/**
+ * Texto exacto que acepta el adulto mayor. Se envía su sha256 con la versión vigente de `GET /app-config` (contrato 1.0.0): si el
+ * texto cambia, el backend debe fijar el hash nuevo (docs/backend/README.md) y a quien ya aceptó se le vuelve a pedir.
+ */
+export const CARE_DATA_TEXT =
+  'Si aceptas, tu familia podrá ver tus medicamentos, tus horarios y si confirmaste cada toma, para estar pendiente de ti. Tus recordatorios funcionan igual aunque no aceptes. Puedes dejar de compartir cuando quieras.';
 
 const T = {
   offline: (n: number) =>
@@ -76,13 +80,14 @@ export function CareDataConsent() {
     };
   }, []);
 
-  if (!FEATURES.serverData || !consent || consent.status === 'GRANTED' || later) return null;
+  const renewal = consent?.status === 'GRANTED' && consent.needsRenewal === true;
+  if (!FEATURES.serverData || !consent || (consent.status === 'GRANTED' && !renewal) || later) return null;
 
   const accept = async () => {
     setBusy(true);
     setProblem(false);
     try {
-      setConsent(await grantConsent('CARE_DATA', CARE_DATA_TEXT_VERSION));
+      setConsent(await grantConsent('CARE_DATA', await consentProof('CARE_DATA', CARE_DATA_TEXT)));
       void syncNow();
     } catch {
       setProblem(true);
@@ -96,10 +101,8 @@ export function CareDataConsent() {
       <AppText variant="h3" accessibilityRole="header">
         ¿Compartes tus medicamentos con tu familia?
       </AppText>
-      <AppText variant="body">
-        Si aceptas, tu familia podrá ver tus medicamentos, tus horarios y si confirmaste cada toma, para estar pendiente de ti. Tus recordatorios
-        funcionan igual aunque no aceptes. Puedes dejar de compartir cuando quieras.
-      </AppText>
+      {renewal ? <AppText variant="secondaryStrong">Actualizamos este texto. Léelo y confírmalo; mientras tanto se sigue compartiendo como antes.</AppText> : null}
+      <AppText variant="body">{CARE_DATA_TEXT}</AppText>
       {problem ? (
         <AppText variant="secondaryStrong" accessibilityLiveRegion="assertive">
           No se pudo guardar. Revisa la conexión e inténtalo de nuevo.

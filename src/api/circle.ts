@@ -1,7 +1,7 @@
 /** Círculo de cuidado: invitaciones y vínculos de un adulto mayor. Los permisos de cada rol los decide el servidor. */
 import type { ApiClient } from './client';
 import type { LinkRole } from './me';
-import { bool, knownOrNull, list, nothing, nullable, num, object, oneOf, str } from './parse';
+import { bool, knownOrNull, list, nothing, nullable, num, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type InviteKind = 'FAMILY' | 'NURSE';
@@ -36,6 +36,10 @@ export interface ElderLink {
   isPrimary: boolean;
   status: 'PENDING' | 'ACTIVE';
   escalationOrder: number;
+  /** 1.0.0: pasa del tope del plan del principal. Solo se marca: sigue recibiendo alertas y ayuda. */
+  paused?: boolean;
+  /** 1.0.0: `false` = no tiene ningún celular registrado y no le llega ninguna alerta. */
+  hasDevice?: boolean;
 }
 
 const kind = oneOf('FAMILY', 'NURSE');
@@ -50,6 +54,8 @@ const parseLinks = object<{ links: ElderLink[] }>({
     isPrimary: bool,
     status: oneOf('PENDING', 'ACTIVE'),
     escalationOrder: num,
+    paused: optional(bool),
+    hasDevice: optional(bool),
   })),
 });
 

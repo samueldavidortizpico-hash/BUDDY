@@ -17,12 +17,22 @@ const CHANNEL = 'recordatorios';
 const MED_CHANNEL = 'medicamentos';
 const channelFor = (key: string) => (key.startsWith('med-') ? MED_CHANNEL : CHANNEL);
 const SUMMARY_ID = 'admin-daily-summary';
+export const PUSH_CHANNEL = 'avisos';
 /** Avisos de las tomas del servidor: `toma|<adulto mayor>|<dueAt>|<occId>`. El plan local y su limpieza no los tocan. */
 const SERVER_DOSE = 'toma|';
 const isServerDose = (n: { identifier: string }) => n.identifier.startsWith(SERVER_DOSE);
 export const notificationsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
 
 let handlerSet = false;
+const seenNotices = new Set<string>();
+/** `false` si este `noticeId` del servidor ya se mostró en esta apertura. Sin `noticeId` (avisos locales), siempre `true`. */
+export function firstNotice(data: unknown): boolean {
+  const id = typeof data === 'object' && data !== null ? (data as { noticeId?: unknown }).noticeId : undefined;
+  if (typeof id !== 'string') return true;
+  if (seenNotices.has(id)) return false;
+  seenNotices.add(id);
+  return true;
+}
 let lastSignature = '';
 // Una sola cola para aplicar, cancelar y limpiar: un plan anterior nunca termina después del siguiente.
 let scheduling: Promise<unknown> = Promise.resolve();
@@ -36,7 +46,11 @@ function ensureHandler() {
   if (handlerSet || !notificationsSupported) return;
   handlerSet = true;
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+    handleNotification: async (n) => {
+      // El servidor puede enviar dos veces el mismo aviso si se pierde la respuesta de Expo: el repetido no se muestra.
+      const show = firstNotice(n.request.content.data);
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+    },
   });
 }
 
@@ -45,6 +59,8 @@ async function ensureChannel() {
   // En Android 13+ el permiso no se pide hasta que exista al menos un canal.
   await Notifications.setNotificationChannelAsync(MED_CHANNEL, { name: 'Medicamentos', importance: AndroidImportance.HIGH, enableVibrate: true });
   await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Recordatorios de BUDDY', importance: AndroidImportance.HIGH });
+  // Avisos del servidor (alertas a la familia, ayuda). El servidor debe enviarlos con `channelId: "avisos"` (docs/PUBLICACION.md).
+  await Notifications.setNotificationChannelAsync(PUSH_CHANNEL, { name: 'Avisos de tu familia', importance: AndroidImportance.HIGH, enableVibrate: true });
 }
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined' | 'unsupported';

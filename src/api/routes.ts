@@ -28,8 +28,9 @@ export const ROUTES = {
   deleteSchedule: 'DELETE /elders/{elderId}/medications/{medId}/schedules/{schedId}',
   getOccurrences: 'GET /elders/{elderId}/occurrences',
   putOccurrence: 'PUT /elders/{elderId}/occurrences/{occId}',
-  // Contrato 0.10.0 a 0.22.0
+  // Contrato 0.10.0 a 1.0.0
   health: 'GET /health',
+  appConfig: 'GET /app-config',
   deleteMe: 'DELETE /me',
   cancelMeDeletion: 'DELETE /me/deletion',
   getEntitlements: 'GET /me/entitlements',

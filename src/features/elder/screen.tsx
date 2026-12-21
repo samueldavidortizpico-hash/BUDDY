@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { randomUUID } from 'expo-crypto';
 import { Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -15,6 +16,8 @@ import { type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
 import { FEATURES } from '@/config/features';
+import { requestHelp, type HelpResult } from '@/api';
+import { TrustedContactConsent } from '@/features/care/server-circle';
 import { CareDataConsent, SyncNotice } from '@/features/sync/server-notices';
 import { planNotifications } from '@/domain/notifications';
 import { estimateStock } from '@/domain/stock';
@@ -96,6 +99,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const contacts = useRecords('contacts', scope);
   const seen = useDb((x) => x.drafts[userId]?.['elder.seen'] as string[] | undefined) ?? EMPTY_SEEN;
   const [help, setHelp] = useState(false);
+  /** Modo servidor: `sending`, lo que respondió `POST /me/help`, o `failed` (sin red). */
+  const [helpResult, setHelpResult] = useState<'sending' | 'failed' | HelpResult | null>(null);
   const thanksTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = toISODate(now);
   // R1: los avisos DATE son instantes absolutos; si cambia la zona horaria (un viaje) hay que reprogramarlos.
@@ -157,6 +162,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
     seenAlerts: seen,
     checkinTime: reminders.some((r) => r.automation?.enabled && ['mood', 'sleep', 'emotional'].includes(r.automation.kind)) ? null : (elder?.checkinTime ?? null),
     checkin: checkins.find((c) => c.date === today) ?? null,
+    serverCheckin: FEATURES.serverData,
     meals,
     mealLogs: mealLogs.filter((l) => l.date === today),
     activities,
@@ -246,8 +252,10 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
               disabled={preview}
               onPress={() => {
                 if (preview) return;
-                elderAnswers.requestHelp(elder.id);
                 setHelp(true);
+                if (!FEATURES.serverData) return void elderAnswers.requestHelp(elder.id);
+                setHelpResult('sending');
+                requestHelp(randomUUID()).then(setHelpResult, () => setHelpResult('failed'));
               }}
             />
           ) : null}
@@ -264,6 +272,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       </View>
       {preview ? null : <SyncNotice />}
       {preview ? null : <CareDataConsent />}
+      {preview || !FEATURES.serverData ? null : <TrustedContactConsent elderId={elder.id} />}
 
       {/* Solo informa: los permisos se cambian en Opciones > Permisos, nunca desde aquí. */}
       {FEATURES.location && elder.locationConsent === 'granted' ? (
@@ -321,7 +330,16 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       </View>
 
       <BottomSheet visible={help} onClose={() => setHelp(false)} title={E.helpTitle}>
-        <AppText variant="body">{E.helpBody}</AppText>
+        <AppText variant="body" accessibilityLiveRegion="polite">
+          {!FEATURES.serverData || !helpResult
+            ? E.helpBody
+            : helpResult === 'sending'
+              ? E.helpSending
+              : helpResult !== 'failed' && helpResult.notice === 'SENT'
+                ? E.helpSent(helpResult.notifiedPeople)
+                : E.helpNotSent}
+        </AppText>
+        {helpResult && typeof helpResult === 'object' && helpResult.simulated ? <AppText variant="secondary">{E.helpSimulated}</AppText> : null}
         {contacts.map((c) => (
           <Button key={c.id} label={E.call(c.name)} icon="phone" variant="tonal" tone="mint" size="elder" onPress={() => Linking.openURL(`tel:${c.phone.replace(/\s/g, '')}`)} />
         ))}
@@ -344,7 +362,7 @@ function questionText(item: ElderItem): string | null {
     case 'dose':
       return E.doseTitle(item.item.medication.name);
     case 'checkin':
-      return item.step === 'mood' ? E.moodQ : item.step === 'sleep' ? E.sleepQ : E.unwellQ;
+      return { mood: E.moodQ, sleep: E.sleepQ, unwell: E.unwellQ, ate: E.ateQ, call: E.callQ }[item.step];
     case 'meal':
       return E.mealQ[item.meal.kind];
     case 'activity':
@@ -424,19 +442,20 @@ function ItemView({
     }
     case 'checkin': {
       const step = item.step;
-      const n = step === 'mood' ? 1 : step === 'sleep' ? 2 : 3;
+      const n = step === 'mood' ? 1 : step === 'sleep' || step === 'ate' ? 2 : 3;
+      const yesNo = (key: 'unwell' | 'ate' | 'wantsCall', noLabel: string) => (
+        <View style={s.twoCol}>
+          <Button label={E.yes} size="elder" variant="white" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [key]: true }, elderId); onThanks(); }} />
+          <Button label={noLabel} size="elder" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [key]: false }, elderId); onThanks(); }} />
+        </View>
+      );
       return (
         <View style={s.itemBody}>
           <AppText variant="captionStrong" color={d.muted}>
             {E.progress(n, 3)}
           </AppText>
           {title(questionText(item)!)}
-          {step === 'unwell' ? (
-            <View style={s.twoCol}>
-              <Button label={E.yes} size="elder" variant="white" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ unwell: true }, elderId); onThanks(); }} />
-              <Button label={E.no} size="elder" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ unwell: false }, elderId); onThanks(); }} />
-            </View>
-          ) : (
+          {step === 'unwell' ? yesNo('unwell', E.no) : step === 'ate' ? yesNo('ate', E.notYet) : step === 'call' ? yesNo('wantsCall', E.no) : (
             <View style={s.faces}>
               {(['good', 'regular', 'bad'] as Answer3[]).map((a) => (
                 <FaceButton key={a} kind={a} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [step]: a }, elderId); onThanks(); }} />

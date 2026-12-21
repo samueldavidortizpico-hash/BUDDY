@@ -12,7 +12,7 @@ import type { Activity, ActivityLog, Alert, Appointment, CheckinAnswer, ClockTim
 export type ElderItem =
   | { kind: 'stock'; alert: Alert }
   | { kind: 'dose'; item: DoseItem }
-  | { kind: 'checkin'; step: 'mood' | 'sleep' | 'unwell' }
+  | { kind: 'checkin'; step: 'mood' | 'sleep' | 'unwell' | 'ate' | 'call' }
   | { kind: 'meal'; meal: Meal }
   | { kind: 'activity'; activity: Activity }
   | { kind: 'water'; glasses: number; goal: number }
@@ -26,6 +26,8 @@ export interface ElderInput {
   stockAlerts: Alert[];
   seenAlerts: string[];
   checkinTime: ClockTime | null;
+  /** Modo servidor: las tres preguntas del servidor (cómo te sientes, ya comiste, quieres que te llamen). */
+  serverCheckin?: boolean;
   checkin: CheckinAnswer | null;
   meals: Meal[];
   mealLogs: MealLog[];
@@ -82,7 +84,10 @@ export function elderNow(i: ElderInput): { now: ElderItem; later: { time: ClockT
   if (i.checkinTime && nowMin >= toMinutes(i.checkinTime)) {
     const c = i.checkin;
     if (!c || c.mood === null) queue.push({ kind: 'checkin', step: 'mood' });
-    else if (c.sleep === null) queue.push({ kind: 'checkin', step: 'sleep' });
+    else if (i.serverCheckin) {
+      if (c.ate == null) queue.push({ kind: 'checkin', step: 'ate' });
+      else if (c.wantsCall == null) queue.push({ kind: 'checkin', step: 'call' });
+    } else if (c.sleep === null) queue.push({ kind: 'checkin', step: 'sleep' });
     else if (c.unwell === null) queue.push({ kind: 'checkin', step: 'unwell' });
   }
 

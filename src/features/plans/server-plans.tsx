@@ -104,6 +104,15 @@ export function ServerPlans() {
             {ent.validUntil && ent.current ? <AppText variant="secondary">Vigente hasta el {formatDate(ent.validUntil)}</AppText> : null}
           </Card>
 
+          {/* 1.0.0: al bajar de plan nada se borra; lo que pasa del tope queda en pausa. */}
+          {elders.filter((e) => ent.pausedElderIds?.includes(e.id)).map((e) => (
+            <Card key={e.id} variant="tint" tone="yellow">
+              <AppText variant="secondaryStrong">
+                {e.firstName} pasa del tope de tu plan: sus funciones de plan están en pausa. Sus recordatorios, la confirmación de tomas, la ayuda y los avisos siguen igual, y no se borra nada.
+              </AppText>
+            </Card>
+          ))}
+
           <Card style={s.stack}>
             <AppText variant="h3">Lo que usas</AppText>
             <Limit label="Personas a tu cargo" used={elders.length} max={ent.limits.elders} />

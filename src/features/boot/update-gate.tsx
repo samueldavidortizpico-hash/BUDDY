@@ -1,10 +1,9 @@
 /**
- * Actualización obligatoria. Al abrir, con servidor, lee `GET /app-config` (sin sesión). Si esta versión es más vieja que
- * la mínima de su plataforma, cubre la app con "Actualiza BUDDY" y el botón a la tienda.
+ * Actualización obligatoria. Al abrir, con servidor, lee `GET /app-config` (sin sesión, contrato 1.0.0). Si esta versión es más
+ * vieja que `minAppVersion` de su plataforma, cubre la app con "Actualiza BUDDY" y el botón a la tienda.
  *
- * Nunca bloquea por una falla: sin red, con error o sin la ruta (el servidor aún no la tiene, contrato 0.22.0), la app
- * sigue. Forma propuesta al servidor: `{ "minVersion": { "ios": "1.0.0", "android": "1.0.0" },
- * "storeUrl": { "ios": "https://…", "android": "https://…" } }`.
+ * Nunca bloquea por una falla: sin red o con error, la app sigue. El contrato no trae el enlace a la tienda: el de Google Play se
+ * arma con el paquete; en iPhone (sin id de App Store todavía) se dice que la busque en la tienda.
  */
 import Constants from 'expo-constants';
 import { useEffect, useState } from 'react';
@@ -13,7 +12,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { BuddyRobot } from '@/components/robot';
-import { BACKEND_CONFIG } from '@/config/env';
+import { getAppConfig, type AppConfig } from '@/api/app-config';
 import { spacing } from '@/theme';
 import { useTheme } from '@/theme/provider';
 
@@ -29,13 +28,10 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** Lo que hay que mostrar, o null. Pura para poder probarla. */
-export function requiredUpdate(config: unknown, version: string, os: string): { storeUrl: string | null } | null {
-  if (typeof config !== 'object' || config === null) return null;
-  const c = config as { minVersion?: Record<string, unknown>; storeUrl?: Record<string, unknown> };
-  const min = c.minVersion?.[os];
-  if (typeof min !== 'string' || compareVersions(version, min) >= 0) return null;
-  const url = c.storeUrl?.[os];
-  return { storeUrl: typeof url === 'string' && url.startsWith('https://') ? url : null };
+export function requiredUpdate(min: AppConfig['minAppVersion'], version: string, os: string, androidPackage?: string): { storeUrl: string | null } | null {
+  const required = os === 'ios' || os === 'android' ? min[os] : undefined;
+  if (!required || compareVersions(version, required) >= 0) return null;
+  return { storeUrl: os === 'android' && androidPackage ? `https://play.google.com/store/apps/details?id=${encodeURIComponent(androidPackage)}` : null };
 }
 
 export function UpdateGate() {
@@ -43,17 +39,16 @@ export function UpdateGate() {
   const [update, setUpdate] = useState<{ storeUrl: string | null } | null>(null);
 
   useEffect(() => {
-    const base = BACKEND_CONFIG.aws?.apiBaseUrl;
     const version = Constants.expoConfig?.version;
-    if (!base || !version) return;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
-    fetch(`${base}/app-config`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((c) => setUpdate(requiredUpdate(c, version, Platform.OS)))
-      .catch(() => undefined)
-      .finally(() => clearTimeout(timer));
-    return () => ctrl.abort();
+    if (!version) return;
+    let alive = true;
+    getAppConfig().then(
+      (c) => alive && setUpdate(requiredUpdate(c.minAppVersion, version, Platform.OS, Constants.expoConfig?.android?.package)),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
   }, []);
 
   if (!update) return null;

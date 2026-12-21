@@ -59,3 +59,7 @@ dist-*/
 
 # JetBrains / Android Studio
 .idea/
+
+# Firebase (FCM): solo como variable de archivo en EAS, nunca en el repo
+google-services.json
+GoogleService-Info.plist

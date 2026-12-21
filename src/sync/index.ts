@@ -8,7 +8,24 @@ import { randomUUID } from 'expo-crypto';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
-import { answerOccurrence, createElder, deleteMedication, getElder, getMe, getMedications, getOccurrences, saveMedication, saveSchedule, updateElder, type ApiErrorCode } from '@/api';
+import {
+  answerOccurrence,
+  createElder,
+  deleteAppointment,
+  deleteMedication,
+  getAppointments,
+  getElder,
+  getMe,
+  getMedications,
+  getOccurrences,
+  saveAppointment,
+  saveCheckin,
+  saveMedication,
+  saveSchedule,
+  saveStock,
+  updateElder,
+  type ApiErrorCode,
+} from '@/api';
 import { ApiError } from '@/api/errors';
 import { FEATURES } from '@/config/features';
 import { dataOwnerId, roleOf } from '@/domain/auth';
@@ -40,7 +57,23 @@ export const useSyncStatus = create<SyncStatus>(() => OFF);
 /** Código de acceso y contraseña temporal recién creados. Solo en memoria: se muestran una vez (buddy-medical-safety). */
 export const useNewElderAccess = create<{ elderId: string; loginId: string; temporaryPassword: string | null } | null>(() => null);
 
-const api: SyncApi = { getMe, createElder, getElder, updateElder, getMedications, saveMedication, deleteMedication, saveSchedule, getOccurrences, answerOccurrence };
+const api: SyncApi = {
+  getMe,
+  createElder,
+  getElder,
+  updateElder,
+  getMedications,
+  saveMedication,
+  deleteMedication,
+  saveSchedule,
+  getOccurrences,
+  answerOccurrence,
+  saveStock,
+  getAppointments,
+  saveAppointment,
+  deleteAppointment,
+  saveCheckin,
+};
 
 const PERIOD_MS = 5 * 60_000;
 const DEBOUNCE_MS = 1_500;

@@ -6,13 +6,22 @@
  * - **Errores:** sin red, tiempo, 5xx, 429 o `CONFLICT` → se detiene y se reintenta después, sin perder nada.
  *   `VERSION_CONFLICT` o `NOT_FOUND` → otra persona lo cambió o lo borró: gana el servidor y se relee. Cualquier otro rechazo
  *   (datos inválidos, falta consentimiento, tope) se descarta y se cuenta para decirlo en pantalla: nunca en silencio.
- * - **Lectura:** perfil, personas, medicamentos con su horario y tomas de ayer a mañana. Un registro con cambios sin enviar no
- *   se pisa hasta enviarlos.
+ * - **Lectura:** perfil, personas, medicamentos con su horario y existencias, citas y tomas de ayer a mañana; una vez al día,
+ *   también las tomas de los 30 días anteriores (historial). Un registro con cambios sin enviar no se pisa hasta enviarlos.
+ * - **Existencias (fase D):** las cuenta el servidor (baja con cada toma confirmada) y avisa con `LOW_STOCK`; el celular solo
+ *   envía lo que el cuidador corrige o compra. **Chequeo (fase F):** el del adulto mayor se envía cuando tiene las tres respuestas.
  *
  * Sin `console`: aquí pasan nombres de medicamentos (buddy-medical-safety).
  */
 import type {
   AnswerInput,
+  Appointments,
+  AppointmentInput,
+  Checkin,
+  CheckinAnswers,
+  ServerAppointment,
+  Stock,
+  StockInput,
   ElderCreated,
   ElderPatch,
   Elder as ServerElder,
@@ -27,11 +36,24 @@ import type {
   ScheduleSaved,
 } from '@/api';
 import { ApiError, type ApiErrorCode } from '@/api/errors';
-import type { DoseEvent, Elder, SyncMeta } from '@/domain/types';
+import type { Appointment, DoseEvent, Elder, SyncMeta } from '@/domain/types';
 import { db, useDb, type ChangeEntry, type CollectionName, type Collections } from '@/infrastructure/local/db';
 import { addDays } from '@/utils/dates';
 
-import { displayName, fromOccurrence, fromServerElder, fromServerMedication, toAnswer, toElderPatch, toServerMedication, toServerSchedule, type Fields } from './mappers';
+import {
+  displayName,
+  fromOccurrence,
+  fromServerAppointment,
+  fromServerElder,
+  fromServerMedication,
+  toAnswer,
+  toElderPatch,
+  toServerAppointment,
+  toServerCheckin,
+  toServerMedication,
+  toServerSchedule,
+  type Fields,
+} from './mappers';
 
 export interface SyncApi {
   getMe(): Promise<MeResult>;
@@ -44,6 +66,11 @@ export interface SyncApi {
   saveSchedule(elderId: string, medId: string, schedId: string, input: ScheduleInput): Promise<ScheduleSaved>;
   getOccurrences(elderId: string, from: string, to: string): Promise<Occurrences>;
   answerOccurrence(elderId: string, occId: string, answer: AnswerInput): Promise<Occurrence>;
+  saveStock(elderId: string, medId: string, input: StockInput): Promise<Stock | null>;
+  getAppointments(elderId: string): Promise<Appointments>;
+  saveAppointment(elderId: string, apptId: string, input: AppointmentInput): Promise<ServerAppointment>;
+  deleteAppointment(elderId: string, apptId: string): Promise<void>;
+  saveCheckin(date: string, answers: CheckinAnswers): Promise<Checkin>;
 }
 
 export interface SyncContext {
@@ -58,8 +85,8 @@ export interface SyncContext {
   onElderCreated?: (created: ElderCreated & { localId: string }) => void;
 }
 
-/** Colecciones que el servidor guarda hoy (fases A a C). El resto sigue solo en este celular. */
-export const SERVER_COLLECTIONS = ['elders', 'medications', 'doses'] as const satisfies readonly CollectionName[];
+/** Colecciones que el servidor guarda (fases A a F), en el orden de envío. El resto sigue solo en este celular. */
+export const SERVER_COLLECTIONS = ['elders', 'medications', 'doses', 'appointments', 'checkins'] as const satisfies readonly CollectionName[];
 type ServerCollection = (typeof SERVER_COLLECTIONS)[number];
 
 const RETRY: ApiErrorCode[] = ['NETWORK', 'TIMEOUT', 'INTERNAL', 'THROTTLED', 'CONFLICT', 'UNAUTHORIZED', 'STORAGE', 'UNKNOWN', 'BAD_RESPONSE', 'NOT_CONFIGURED'];
@@ -174,6 +201,31 @@ async function sendOne(api: SyncApi, ctx: SyncContext, coll: ServerCollection, i
       const s = await api.saveSchedule(med.elderId, id, schedId, schedule);
       save('medications', med, {}, { ...remote, schedId, schedVersion: s.version });
     }
+    await sendStock(api, raw('medications', id)!);
+    return true;
+  }
+
+  if (coll === 'appointments') {
+    const appt = raw('appointments', id);
+    if (!appt || ctx.role !== 'caregiver') return true;
+    if (!appt.elderId || !raw('elders', appt.elderId)?.remote) return false;
+    if (appt.deletedAt) {
+      if (appt.remote) await api.deleteAppointment(appt.elderId, id);
+      save('appointments', appt, {}, undefined, true);
+      return true;
+    }
+    const saved = await api.saveAppointment(appt.elderId, id, toServerAppointment(appt));
+    save('appointments', appt, {}, { version: saved.version });
+    return true;
+  }
+
+  if (coll === 'checkins') {
+    const c = raw('checkins', id);
+    const answers = c && !c.deletedAt ? toServerCheckin(c) : null;
+    // Solo el adulto mayor responde su chequeo, y solo con las tres respuestas.
+    if (!c || !answers || ctx.role !== 'elder') return true;
+    await api.saveCheckin(c.date, answers);
+    save('checkins', c, {}, { version: 1 });
     return true;
   }
 
@@ -184,6 +236,23 @@ async function sendOne(api: SyncApi, ctx: SyncContext, coll: ServerCollection, i
   const o = await api.answerOccurrence(dose.elderId, id, answer);
   save('doses', dose, fromOccurrence(o, dose), { version: o.version });
   return true;
+}
+
+/** Lo que el cuidador corrigió o compró. Si no cambió desde la última lectura, no se envía (el servidor ya lo descuenta solo). */
+async function sendStock(api: SyncApi, med: Collections['medications']) {
+  const remote = med.remote;
+  if (!remote || !med.elderId) return;
+  const known = remote.stockVersion !== undefined ? (remote.stockQty ?? null) : null;
+  if (med.unitsOnHand === known) return;
+  if (med.unitsOnHand === null && remote.stockVersion === undefined) return;
+  const stock = await api.saveStock(med.elderId, med.id, {
+    quantity: med.unitsOnHand === null ? null : Math.round(Math.max(0, med.unitsOnHand) * 1000) / 1000,
+    ...(med.unitsOnHand !== null ? { alertDays: Math.min(60, Math.max(1, Math.round(med.refillAlertDays || 5))) } : {}),
+    ...(remote.stockVersion !== undefined ? { version: remote.stockVersion } : {}),
+  });
+  const next = { ...remote, stockVersion: stock?.version, stockQty: stock?.quantity ?? null };
+  if (!stock) delete next.stockVersion;
+  save('medications', med, {}, next);
 }
 
 // ── Lectura ──────────────────────────────────────────────────
@@ -207,6 +276,9 @@ const blankElder = (elderId: string, name: string, timeZone: string): ServerElde
   phone: null,
   loginId: null,
 });
+
+/** Persona y día del último historial leído. En memoria: al abrir la app se vuelve a leer una vez. */
+const historyRead = new Map<string, string>();
 
 export async function pull(api: SyncApi, ctx: SyncContext): Promise<PullResult> {
   const me = await api.getMe();
@@ -248,7 +320,14 @@ export async function pull(api: SyncApi, ctx: SyncContext): Promise<PullResult> 
       seen.add(m.medId);
       if (busy.has(m.medId)) continue;
       const s = m.schedules[0];
-      save('medications', { ...base, id: m.medId }, fromServerMedication(m, raw('medications', m.medId)), { version: m.version, ...(s ? { schedId: s.schedId, schedVersion: s.version } : {}) });
+      const local = raw('medications', m.medId);
+      // Existencias: si el servidor las cuenta, mandan; si dejó de contarlas, ya no hay; si nunca las contó, quedan las de aquí.
+      const counted = m.stock ? { unitsOnHand: m.stock.quantity, refillAlertDays: m.stock.alertDays } : local?.remote?.stockVersion !== undefined ? { unitsOnHand: null } : {};
+      save('medications', { ...base, id: m.medId }, { ...fromServerMedication(m, local), ...counted }, {
+        version: m.version,
+        ...(s ? { schedId: s.schedId, schedVersion: s.version } : {}),
+        ...(m.stock ? { stockVersion: m.stock.version, stockQty: m.stock.quantity } : {}),
+      });
     }
     // Lo que se borró en el servidor (o desde otro celular) desaparece de la caché.
     for (const m of db.list('medications', ctx.ownerId, elderId)) {
@@ -267,6 +346,25 @@ export async function pull(api: SyncApi, ctx: SyncContext): Promise<PullResult> 
     const to = addDays(ctx.today, 1);
     for (const d of db.list('doses', ctx.ownerId, elderId)) {
       if (d.date >= from && d.date <= to && !live.has(d.id) && !busy.has(d.id)) save('doses', d, {} as Partial<Fields<DoseEvent>>, d.remote, true);
+    }
+
+    // Historial (fase E): una vez al día, las tomas de los 30 días anteriores. Solo se agregan; nada se borra por no venir.
+    const historyKey = `${ctx.ownerId}:${elderId}`;
+    if (historyRead.get(historyKey) !== ctx.today) {
+      const old = await api.getOccurrences(elderId, addDays(ctx.today, -30), addDays(ctx.today, -2));
+      for (const o of old.occurrences) if (!busy.has(o.occId)) save('doses', { ...base, id: o.occId }, fromOccurrence(o, raw('doses', o.occId)), { version: o.version });
+      historyRead.set(historyKey, ctx.today);
+    }
+
+    // Citas (fase D).
+    const appts = await api.getAppointments(elderId);
+    const seenAppts = new Set<string>();
+    for (const a of appts.appointments) {
+      seenAppts.add(a.apptId);
+      if (!busy.has(a.apptId)) save('appointments', { ...base, id: a.apptId }, fromServerAppointment(a, raw('appointments', a.apptId)), { version: a.version });
+    }
+    for (const a of db.list('appointments', ctx.ownerId, elderId)) {
+      if (a.remote && !seenAppts.has(a.id) && !busy.has(a.id)) save('appointments', a, {} as Partial<Fields<Appointment>>, a.remote, true);
     }
   }
 

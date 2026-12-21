@@ -34,6 +34,11 @@ function fakeApi(over: Partial<SyncApi> = {}): jest.Mocked<SyncApi> {
     saveSchedule: async (_e, medId, schedId, input) => ({ ...input, medId, schedId, version: (input.version ?? 0) + 1, updatedAt: '', appliesFrom: TODAY }),
     getOccurrences: async () => ({ timeZone: 'America/Bogota', today: TODAY, occurrences: [] }),
     answerOccurrence: async (_e, occId, a) => occurrence({ occId, status: a.status, version: a.version + 1, answeredAt: a.answeredAt, answeredRole: 'ADMIN' }),
+    saveStock: async (_e, _m, input) => (input.quantity === null ? null : { quantity: input.quantity, alertDays: input.alertDays ?? 5, countedAt: '', version: (input.version ?? 0) + 1 }),
+    getAppointments: async () => ({ timeZone: 'America/Bogota', today: TODAY, appointments: [] }),
+    saveAppointment: async (_e, apptId, input) => ({ ...input, apptId, startsAt: '', version: (input.version ?? 0) + 1, updatedAt: '' }),
+    deleteAppointment: async () => undefined,
+    saveCheckin: async (date, answers) => ({ date, answers, questionsVersion: 1, receivedAt: '' }),
     ...over,
   };
   for (const k of Object.keys(api) as (keyof SyncApi)[]) (api as unknown as Record<string, unknown>)[k] = jest.fn(api[k] as (...a: unknown[]) => unknown);
@@ -75,7 +80,9 @@ it('sin red la persona y su medicamento esperan en la cola, y al volver se crean
   expect(db.list('accounts', testUser.id)[0].activeElderId).toBe('srv-elder');
   const [med] = db.list('medications', testUser.id, 'srv-elder');
   expect(api.saveMedication).toHaveBeenCalledWith('srv-elder', med.id, expect.not.objectContaining({ version: expect.anything() }));
-  expect(med.remote).toEqual({ version: 1, schedId: 'sched-1', schedVersion: 1 });
+  // Fase D: las existencias que tenía aquí (30) empiezan a contarse en el servidor.
+  expect(med.remote).toEqual({ version: 1, schedId: 'sched-1', schedVersion: 1, stockVersion: 1, stockQty: 30 });
+  expect(api.saveStock).toHaveBeenCalledWith('srv-elder', med.id, { quantity: 30, alertDays: 3 });
 });
 
 it('VERSION_CONFLICT: no se reenvía a ciegas; gana el servidor al releer', async () => {
@@ -125,4 +132,92 @@ it('un rechazo que no se arregla repitiendo se descarta y se cuenta, sin atascar
   const api = fakeApi({ updateElder: async () => { throw new ApiError('INVALID_BODY', 400); } });
   expect((await push(api, ctx())).rejected).toEqual(['INVALID_BODY']);
   expect(pendingForServer(testUser.id)).toHaveLength(0);
+});
+
+// ── Fases D a F ───────────────────────────────────────────────
+
+describe('fases D a F con servidor', () => {
+  const FEATURES = jest.requireActual<typeof import('@/config/features')>('@/config/features').FEATURES;
+  beforeEach(() => {
+    FEATURES.serverData = true;
+  });
+  afterEach(() => {
+    FEATURES.serverData = false;
+  });
+
+  it('existencias: el servidor descuenta cada toma; aquí no se resta otra vez ni se reenvía lo que no cambió', async () => {
+    const api = fakeApi();
+    seedMedication(elderId);
+    await push(api, ctx());
+    const [med] = db.list('medications', testUser.id, 'srv-elder');
+    api.saveStock.mockClear();
+    api.getMe.mockResolvedValue(me(LINKS));
+    // El servidor ya descontó una toma: 29.
+    api.getMedications.mockResolvedValue({
+      configVersion: 2, timeZone: 'America/Bogota',
+      medications: [{ medId: med.id, name: med.name, form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 1, updatedAt: '', schedules: [], stock: { quantity: 29, alertDays: 3, countedAt: '', version: 2 } }],
+    });
+    await pull(api, ctx({ today: '2026-12-01' }));
+    expect(db.get('medications', med.id)).toMatchObject({ unitsOnHand: 29, remote: { stockVersion: 2, stockQty: 29 } });
+    await push(api, ctx());
+    expect(api.saveStock).not.toHaveBeenCalled();
+
+    // Compra: se envía la cantidad nueva con la versión leída.
+    medicationActions.setStock(med.id, 59);
+    await push(api, ctx());
+    expect(api.saveStock).toHaveBeenCalledWith('srv-elder', med.id, { quantity: 59, alertDays: 3, version: 2 });
+  });
+
+  it('existencias: si el plan no las incluye, se dice (rechazo contado), no se pierde el medicamento', async () => {
+    const api = fakeApi({ saveStock: async () => { throw new ApiError('PLAN_REQUIRED', 403); } });
+    seedMedication(elderId);
+    const r = await push(api, ctx());
+    expect(r.rejected).toEqual(['PLAN_REQUIRED']);
+    expect(api.saveMedication).toHaveBeenCalled();
+    expect(pendingForServer(testUser.id)).toHaveLength(0);
+  });
+
+  it('citas: se crean con el id de este celular, sin recordatorio doble, y lo borrado en el servidor desaparece', async () => {
+    const { routineActions } = jest.requireActual<typeof import('@/state/actions')>('@/state/actions');
+    const api = fakeApi();
+    await push(api, ctx()); // la persona pasa al id del servidor
+    const appt = routineActions.addAppointment('[PRUEBA] Control', '2026-12-30', '10:30', 'Calle 10 # 5-20', 'srv-elder', { city: 'Bogotá', doctor: 'Medicina general' });
+    await push(api, ctx());
+    expect(api.saveAppointment).toHaveBeenCalledWith('srv-elder', appt.id, { title: '[PRUEBA] Control', localDate: '2026-12-30', localTime: '10:30', place: 'Calle 10 # 5-20, Bogotá', reminderMin: null });
+    expect(db.get('appointments', appt.id)?.remote).toEqual({ version: 1 });
+
+    api.getMe.mockResolvedValue(me(LINKS));
+    api.getAppointments.mockResolvedValueOnce({ timeZone: 'America/Bogota', today: TODAY, appointments: [{ apptId: appt.id, title: '[PRUEBA] Control', localDate: '2026-12-30', localTime: '11:00', place: 'Calle 10 # 5-20, Bogotá', reminderMin: null, startsAt: '', version: 2, updatedAt: '' }] });
+    await pull(api, ctx({ today: '2026-12-02' }));
+    // La hora cambió en otro celular; lo que solo vive aquí (médico, ciudad) se conserva.
+    expect(db.get('appointments', appt.id)).toMatchObject({ time: '11:00', doctor: 'Medicina general', city: 'Bogotá', remote: { version: 2 } });
+
+    await pull(api, ctx({ today: '2026-12-03' }));
+    expect(db.get('appointments', appt.id)?.deletedAt).toBeTruthy();
+  });
+
+  it('chequeo: el del adulto mayor se envía solo con las tres respuestas; el cuidador nunca lo envía', async () => {
+    const { elderAnswers } = jest.requireActual<typeof import('@/state/care')>('@/state/care');
+    const api = fakeApi();
+    const c = elderAnswers.checkin({ mood: 'regular' }, elderId);
+    await push(api, ctx({ role: 'elder' }));
+    expect(api.saveCheckin).not.toHaveBeenCalled();
+    elderAnswers.checkin({ ate: false }, elderId);
+    elderAnswers.checkin({ wantsCall: true }, elderId);
+    await push(api, ctx({ role: 'elder' }));
+    expect(api.saveCheckin).toHaveBeenCalledWith(c.date, { q1: 'FAIR', q2: 'NOT_YET', q3: 'YES' });
+    // En modo servidor la alerta la abre el servidor (CALL); aquí no se inventa otra.
+    expect(db.list('alerts', testUser.id).filter((a) => a.kind === 'checkin_unwell')).toHaveLength(0);
+  });
+
+  it('historial: una vez al día lee los 30 días anteriores, sin borrar nada por no venir', async () => {
+    const api = fakeApi();
+    api.getMe.mockResolvedValue(me(LINKS));
+    api.getOccurrences.mockImplementation(async (_e, from) => ({ timeZone: 'America/Bogota', today: TODAY, occurrences: from < '2026-12-01' ? [occurrence({ occId: 'old-1', localDate: '2026-11-20', status: 'TAKEN' })] : [] }));
+    await pull(api, ctx({ today: '2026-12-10' }));
+    await pull(api, ctx({ today: '2026-12-10' }));
+    expect(api.getOccurrences).toHaveBeenCalledWith('srv-elder', '2026-11-10', '2026-12-08');
+    expect(api.getOccurrences.mock.calls.filter(([, from]) => from === '2026-11-10')).toHaveLength(1);
+    expect(db.get('doses', 'old-1')).toMatchObject({ status: 'taken', date: '2026-11-20' });
+  });
 });

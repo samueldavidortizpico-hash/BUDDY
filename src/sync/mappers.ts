@@ -5,9 +5,21 @@
  * salud (alergias, condiciones…) se quedan SOLO en el celular donde se escribieron. Lo que el servidor sí guarda, manda.
  * Nada se interpreta: la app transporta lo que escribió el cuidador (buddy-medical-safety).
  */
-import type { ElderPatch, MedicationInput, Occurrence, Schedule, ScheduleInput, Elder as ServerElder, Gender as ServerGender, Medication as ServerMedication } from '@/api';
+import type {
+  AppointmentInput,
+  CheckinAnswers,
+  ElderPatch,
+  MedicationInput,
+  Occurrence,
+  Schedule,
+  ScheduleInput,
+  ServerAppointment,
+  Elder as ServerElder,
+  Gender as ServerGender,
+  Medication as ServerMedication,
+} from '@/api';
 import { scheduleDays, scheduleTimes } from '@/domain/schedule';
-import { ALERT_KINDS, type DoseEvent, type DoseStatus, type DoseUnit, type Elder, type Gender, type MedForm, type Medication, type Weekday } from '@/domain/types';
+import { ALERT_KINDS, appointmentAddress, type Appointment, type CheckinAnswer, type DoseEvent, type DoseStatus, type DoseUnit, type Elder, type Gender, type MedForm, type Medication, type Weekday } from '@/domain/types';
 
 const ALL_DAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 const PHONE = /^\+[1-9]\d{6,14}$/;
@@ -72,6 +84,48 @@ export function fromServerMedication(s: ServerMedication & { schedules: Schedule
     startDate: first?.startDate ?? local?.startDate ?? s.updatedAt.slice(0, 10),
     endDate: first?.endDate ?? null,
   };
+}
+
+// ── Citas y chequeo (fases D y F) ────────────────────────────
+
+/**
+ * Lo que el servidor guarda de una cita: título, día, hora, lugar y notas. Médico, teléfono y preguntas se quedan en este celular.
+ * Sin recordatorio del servidor (`reminderMin: null`): el celular del adulto mayor ya lo programa y no debe sonar dos veces.
+ */
+export function toServerAppointment(a: Appointment): AppointmentInput {
+  const place = appointmentAddress(a).slice(0, 160);
+  const notes = a.notes?.trim().slice(0, 500);
+  return {
+    title: (a.title.trim() || 'Cita').slice(0, 80),
+    localDate: a.date,
+    localTime: a.time,
+    ...(place ? { place } : {}),
+    ...(notes ? { notes } : {}),
+    reminderMin: null,
+    ...(a.remote ? { version: a.remote.version } : {}),
+  };
+}
+
+/** Si el lugar no cambió, se conservan aquí sus partes (clínica, ciudad, referencia); si cambió en otro celular, manda el del servidor. */
+export function fromServerAppointment(s: ServerAppointment, local?: Appointment): Fields<Appointment> {
+  const samePlace = !!local && appointmentAddress(local) === (s.place ?? '');
+  const base = strip(local);
+  return {
+    ...base,
+    title: s.title,
+    date: s.localDate,
+    time: s.localTime,
+    place: samePlace ? (base.place ?? '') : (s.place ?? ''),
+    ...(samePlace ? {} : { institution: undefined, city: undefined, reference: undefined }),
+    notes: s.notes,
+  };
+}
+
+const Q1 = { good: 'GOOD', regular: 'FAIR', bad: 'BAD' } as const;
+/** Las tres respuestas juntas, o `null` si falta alguna (el servidor las pide a la vez). Se guardan tal cual, sin interpretarlas. */
+export function toServerCheckin(c: CheckinAnswer): CheckinAnswers | null {
+  if (!c.mood || c.ate == null || c.wantsCall == null) return null;
+  return { q1: Q1[c.mood], q2: c.ate ? 'YES' : 'NOT_YET', q3: c.wantsCall ? 'YES' : 'NO' };
 }
 
 // ── Tomas ────────────────────────────────────────────────────
