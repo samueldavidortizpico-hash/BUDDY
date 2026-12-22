@@ -44,7 +44,8 @@ export const FEATURES = {
   location: false,
   paidPlans: BACKEND_CONFIG.backend === 'aws',
   checkout: false,
-  help: __DEV__ && process.env.EXPO_PUBLIC_FEATURE_HELP === '1',
+  // También en el APK `pruebas` (contra dev, envío simulado); scripts/check-eas-env.js no deja la variable llegar a preview ni a producción.
+  help: process.env.EXPO_PUBLIC_FEATURE_HELP === '1' && (__DEV__ || process.env.EXPO_PUBLIC_BUILD_PROFILE === 'pruebas'),
   displacedDevice: true,
   encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',

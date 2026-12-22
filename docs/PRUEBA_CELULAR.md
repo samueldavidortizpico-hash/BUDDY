@@ -2,8 +2,10 @@
 
 2026-12-21, contrato 1.0.0. Guía para probar BUDDY de punta a punta. **Nada de esto se ha probado todavía en un celular real.**
 
-> `docs/demo-celular.md` del backend **no existe** en `buddy-backend` (commit `f858ade`). Esta guía sigue `contrato-para-app.md` y
-> `api-dev.md` (copiados en `docs/backend/`). Si el backend crea ese archivo, alinear los pasos.
+> Alineada con `buddy-backend/docs/demo-celular.md` (commit `9c09048`, ensayado en el servidor 19/19 el 21-dic). **En dev la corrida
+> por minuto está apagada**: sin ella no hay escalamientos (paso 10). Antes de empezar, en `buddy-backend`:
+> `AWS_PROFILE=buddy-dev node scripts/tick-dev.ts on` (90 min; al terminar, `off`). Atajo: `scripts/demo-celular.ts` crea la familia
+> [PRUEBA] con tomas a +3, +8 y +15 min y la enciende; se limpia con `scripts/demo-celular-limpiar.ts`.
 
 ## Antes de empezar
 
@@ -11,12 +13,12 @@
 |---|---|
 | **Celular A — hijo (cuidador)** | Android (ideal Samsung o Xiaomi) o iPhone. Correo propio para registrarse |
 | **Celular B — adulto mayor** | El otro. Letra grande activada si se puede (prueba el 200 %) |
-| **Build** | `development` contra el servidor **dev** (APK con `eas build --profile development -p android` cuando Samuel lo autorice). `preview` va contra **prod**: solo cuando `buddy-prod` exista |
+| **Build** | **`pruebas`**: APK independiente (sin Metro ni túnel) contra el servidor **dev**, con el botón de ayuda y sin herramientas de desarrollo (`eas build --profile pruebas -p android`). `preview` va contra **prod** (existe desde el 21-dic), solo con datos [PRUEBA] |
 | **Datos** | Solo [PRUEBA]: "[PRUEBA] Rosa", "[PRUEBA] Losartán 50 mg". Nada real |
 | **Avisos push** | En dev el envío es **simulado** (`simulated: true`): no llega ningún push salvo que el backend encienda `push=expo` para estos usuarios (`buddy-backend/docs/envio-real.md`). Los recordatorios locales del celular B sí suenan |
 | **Reloj** | Los dos celulares en hora automática y en la misma zona (Bogotá) |
 
-Anotar al inicio: modelo, sistema (Android 14, iOS 18…), versión de BUDDY (Ajustes) y build (development / preview).
+Anotar al inicio: modelo, sistema (Android 14, iOS 18…), versión de BUDDY (Ajustes) y build (pruebas / preview).
 
 ## Pasos
 

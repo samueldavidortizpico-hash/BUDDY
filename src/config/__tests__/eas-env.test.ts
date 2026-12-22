@@ -25,7 +25,27 @@ it('producción en EAS: sin servidor o con la galería de desarrollo, falla', ()
 });
 
 it('el eas.json del proyecto está limpio y tiene perfil de producción', () => {
-  expect(check(ROOT, {})).toEqual({ development: [], preview: [], production: [] });
+  expect(check(ROOT, {})).toEqual({ development: [], pruebas: [], preview: [], production: [] });
+});
+
+it('pruebas: APK interno contra DEV, con ayuda y sin herramientas de desarrollo; si apunta a prod o lleva algo más, falla', () => {
+  writeFileSync(join(dir, '.env.development'), 'EXPO_PUBLIC_API_URL=https://dev.prueba.invalid\nEXPO_PUBLIC_COGNITO_USER_POOL_ID=us-east-2_Dev123\n');
+  const env = { EXPO_PUBLIC_BUILD_PROFILE: 'pruebas', EXPO_PUBLIC_FEATURE_HELP: '1', EXPO_PUBLIC_BACKEND: 'aws', EXPO_PUBLIC_STAGE: 'dev', EXPO_PUBLIC_API_URL: 'https://dev.prueba.invalid', EXPO_PUBLIC_COGNITO_USER_POOL_ID: 'us-east-2_Dev123' };
+  const ok = { environment: 'development', distribution: 'internal', env, android: { buildType: 'apk' } };
+  const run = (profile: object, server: Record<string, string> = {}) => {
+    eas({ pruebas: profile });
+    return check(dir, { EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'pruebas', ...server }).pruebas;
+  };
+  expect(run(ok, { EAS_BUILD_PLATFORM: 'android', GOOGLE_SERVICES_JSON: '/tmp/gs.json' })).toEqual([]);
+  // Sin Firebase, Android no obtiene token, no se registra el celular y fallan latido y celular desplazado.
+  expect(run(ok, { EAS_BUILD_PLATFORM: 'android' })).toEqual([expect.stringContaining('GOOGLE_SERVICES_JSON')]);
+  expect(run(ok, { EXPO_PUBLIC_STAGE: 'prod' })).toEqual([expect.stringContaining('pruebas va contra dev')]);
+  expect(run(ok, { EXPO_PUBLIC_API_URL: 'https://prod.prueba.invalid' })).toEqual([expect.stringContaining('EXPO_PUBLIC_API_URL no es la del servidor de dev')]);
+  expect(run({ ...ok, environment: 'production' })).toEqual([expect.stringContaining('usa las variables de "production"')]);
+  for (const tool of ['EXPO_PUBLIC_DEV_TOOLS', 'EXPO_PUBLIC_DEV_SANDBOX', 'EXPO_PUBLIC_PLAIN_DEV_DB']) expect(run(ok, { [tool]: '1' })).toEqual([`${tool} está definida: es solo para desarrollo`]);
+  expect(run({ ...ok, developmentClient: true })).toEqual([expect.stringContaining('developmentClient')]);
+  // Si no es interno, cuenta como producción: la ayuda y dev hacen fallar.
+  expect(run({ ...ok, distribution: 'store' }).length).toBeGreaterThan(1);
 });
 
 it('EAS ejecuta el control antes de instalar: sin este enganche, nada de lo de abajo protege un build', () => {
@@ -81,6 +101,8 @@ it('el eas.json del proyecto: preview es APK interno contra prod; producción es
   expect(build.preview).toMatchObject({ environment: 'production', distribution: 'internal', android: { buildType: 'apk' }, env: { EXPO_PUBLIC_BUILD_PROFILE: 'preview' } });
   expect(build.production).toMatchObject({ environment: 'production', autoIncrement: true, android: { buildType: 'app-bundle' } });
   expect(build.development).toMatchObject({ developmentClient: true, env: { EXPO_PUBLIC_FEATURE_HELP: '1' } });
+  expect(build.pruebas).toMatchObject({ environment: 'development', distribution: 'internal', android: { buildType: 'apk' }, env: { EXPO_PUBLIC_BUILD_PROFILE: 'pruebas', EXPO_PUBLIC_STAGE: 'dev', EXPO_PUBLIC_FEATURE_HELP: '1' } });
+  expect(build.pruebas).not.toHaveProperty('developmentClient');
 });
 
 it('falla si producción se hace pasar por preview, no dice qué es o se compila en modo desarrollo', () => {

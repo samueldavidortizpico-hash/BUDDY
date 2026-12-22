@@ -38,16 +38,27 @@ function problems(name, profile, env, onEas = false, devEnv = {}) {
   const out = [];
   if (name === 'development' && profile.distribution === 'internal') return out;
   const preview = name === 'preview' && profile.distribution === 'internal';
-  for (const v of DEV_ONLY) if (env[v] !== undefined) out.push(`${v} está definida: es solo para desarrollo`);
-  const expected = preview ? 'preview' : 'production';
+  // `pruebas` (interno, APK de release): la primera prueba en celular, contra DEV. De lo de desarrollo solo lleva el botón de ayuda
+  // (en dev el envío es simulado); nunca la base sin cifrar, la pantalla de pruebas ni la galería.
+  const pruebas = name === 'pruebas' && profile.distribution === 'internal';
+  for (const v of DEV_ONLY) if (env[v] !== undefined && !(pruebas && v === 'EXPO_PUBLIC_FEATURE_HELP')) out.push(`${v} está definida: es solo para desarrollo`);
+  const expected = pruebas ? 'pruebas' : preview ? 'preview' : 'production';
   if (env.EXPO_PUBLIC_BUILD_PROFILE !== expected) out.push(`EXPO_PUBLIC_BUILD_PROFILE debe ser "${expected}" y es "${env.EXPO_PUBLIC_BUILD_PROFILE ?? ''}"`);
-  if ((profile.environment ?? 'production') !== 'production') out.push(`usa las variables de "${profile.environment}", no las de producción`);
-  if (env.EXPO_PUBLIC_STAGE === 'dev') out.push('EXPO_PUBLIC_STAGE es "dev": preview y producción van contra prod');
-  const devValues = new Set(SERVER_IDS.map((v) => devEnv[v]?.trim()).filter(Boolean));
-  for (const v of SERVER_IDS) if (devValues.has(env[v]?.trim())) out.push(`${v} es la del servidor de dev: preview y producción van contra prod`);
-  // En EAS se ven las variables reales: sin servidor de prod, la app guardaría todo solo en el teléfono o hablaría con dev.
-  if (onEas && env.EXPO_PUBLIC_BACKEND !== 'aws') out.push(`EXPO_PUBLIC_BACKEND debe ser "aws" y es "${env.EXPO_PUBLIC_BACKEND ?? ''}"`);
-  if (onEas && env.EXPO_PUBLIC_STAGE !== 'prod') out.push(`EXPO_PUBLIC_STAGE debe ser "prod" y es "${env.EXPO_PUBLIC_STAGE ?? ''}" (faltan las variables de producción en EAS)`);
+  if (pruebas) {
+    // Un build de release no lee .env.development: los valores de dev van en eas.json y tienen que ser exactamente esos.
+    if (profile.environment !== 'development') out.push(`usa las variables de "${profile.environment ?? 'production'}": pruebas usa las de "development"`);
+    if (env.EXPO_PUBLIC_BACKEND !== 'aws') out.push(`EXPO_PUBLIC_BACKEND debe ser "aws" y es "${env.EXPO_PUBLIC_BACKEND ?? ''}"`);
+    if (env.EXPO_PUBLIC_STAGE !== 'dev') out.push(`EXPO_PUBLIC_STAGE debe ser "dev" y es "${env.EXPO_PUBLIC_STAGE ?? ''}": pruebas va contra dev`);
+    for (const v of SERVER_IDS) if (devEnv[v] && env[v]?.trim() !== devEnv[v].trim()) out.push(`${v} no es la del servidor de dev (.env.development): pruebas va contra dev`);
+  } else {
+    if ((profile.environment ?? 'production') !== 'production') out.push(`usa las variables de "${profile.environment}", no las de producción`);
+    if (env.EXPO_PUBLIC_STAGE === 'dev') out.push('EXPO_PUBLIC_STAGE es "dev": preview y producción van contra prod');
+    const devValues = new Set(SERVER_IDS.map((v) => devEnv[v]?.trim()).filter(Boolean));
+    for (const v of SERVER_IDS) if (devValues.has(env[v]?.trim())) out.push(`${v} es la del servidor de dev: preview y producción van contra prod`);
+    // En EAS se ven las variables reales: sin servidor de prod, la app guardaría todo solo en el teléfono o hablaría con dev.
+    if (onEas && env.EXPO_PUBLIC_BACKEND !== 'aws') out.push(`EXPO_PUBLIC_BACKEND debe ser "aws" y es "${env.EXPO_PUBLIC_BACKEND ?? ''}"`);
+    if (onEas && env.EXPO_PUBLIC_STAGE !== 'prod') out.push(`EXPO_PUBLIC_STAGE debe ser "prod" y es "${env.EXPO_PUBLIC_STAGE ?? ''}" (faltan las variables de producción en EAS)`);
+  }
   // Sin el archivo de Firebase, Android no obtiene token de avisos: ninguna alerta llegaría a ese celular.
   if (onEas && env.EAS_BUILD_PLATFORM === 'android' && !env.GOOGLE_SERVICES_JSON) out.push('falta GOOGLE_SERVICES_JSON (archivo de Firebase en las variables de EAS): sin él no llegan los avisos en Android');
   for (const p of [profile, profile.android, profile.ios]) {
