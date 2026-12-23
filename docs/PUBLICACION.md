@@ -22,12 +22,18 @@ Leyenda: ✅ hecho en el repo · ⬜ falta · **B** = bloquea la publicación. Q
 | Perfil | Servidor | Salida | Qué lleva |
 |---|---|---|---|
 | `development` | dev (`.env.development`) | APK interno, cliente de desarrollo | Herramientas de prueba y botón de ayuda (`EXPO_PUBLIC_FEATURE_HELP=1`, envío simulado) |
+| `pruebas` | dev (valores en `eas.json`) | APK interno de release, **sin R8** | Botón de ayuda; sin herramientas de desarrollo |
 | `preview` | **prod**, datos [PRUEBA] | APK interno | Igual que la tienda; solo cambia `EXPO_PUBLIC_BUILD_PROFILE=preview` |
 | `production` | **prod** | AAB para Google Play | Todas las banderas de producción |
 
 `scripts/check-eas-env.js` corre en EAS antes de instalar y **hace fallar** preview y production si: apuntan a dev (mismos valores que
 `.env.development` o `EXPO_PUBLIC_STAGE=dev`), faltan las variables de prod, llevan base sin cifrar, pantalla de pruebas, galería o
 botón de ayuda, compilan en modo Debug o, en Android, falta el archivo de Firebase. Pruebas: `src/config/__tests__/eas-env.test.ts`.
+
+⬜ **B · Probar con R8 activo antes de publicar (S, L).** `preview` y `production` se compilan con R8 (minificación); `pruebas` va
+sin R8 desde el 2026-12-22, porque su primer APK se cerraba al abrir (Room/WorkManager sin constructor; reglas en `app.config.js`).
+Que `pruebas` abra **no** demuestra que las reglas funcionen: hay que instalar un APK `preview` en un celular real y comprobar que
+abre, que inicia sesión y que llegan los avisos. Después, quitar la excepción de `pruebas` en `app.config.js`.
 
 **Hoy preview y production fallan a propósito:** `buddy-prod` no existe y sus variables están vacías (`buddy-backend/config/app/prod.env`).
 

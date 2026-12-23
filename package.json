@@ -9,6 +9,7 @@
     "amazon-cognito-identity-js": "10.0.2",
     "expo": "~58.0.26",
     "expo-blur": "~58.0.6",
+    "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.13",
