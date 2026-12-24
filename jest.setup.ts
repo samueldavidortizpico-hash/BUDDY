@@ -52,7 +52,10 @@ jest.mock('expo-notifications', () => {
   return {
     __scheduled: scheduled,
     SchedulableTriggerInputTypes: { DATE: 'date', DAILY: 'daily', WEEKLY: 'weekly', TIME_INTERVAL: 'timeInterval' },
-    AndroidImportance: { HIGH: 4 },
+    AndroidImportance: { HIGH: 6, MAX: 7 },
+    AndroidAudioUsage: { ALARM: 4 },
+    AndroidAudioContentType: { SONIFICATION: 4 },
+    AndroidNotificationVisibility: { PUBLIC: 1 },
     setNotificationHandler: jest.fn(),
     setNotificationChannelAsync: jest.fn(async () => null),
     getExpoPushTokenAsync: jest.fn(async () => ({ type: 'expo', data: 'ExponentPushToken[PRUEBA]' })),
@@ -72,6 +75,34 @@ jest.mock('expo-notifications', () => {
       scheduled.push(req);
       return req.identifier ?? String(scheduled.length);
     }),
+  };
+});
+
+// Alarma de Android en memoria: lo programado, lo que está a la vista y cómo cancelarlo. Solo se usa con Platform.OS === 'android'.
+jest.mock('react-native-notify-kit', () => {
+  const triggers = new Map<string, unknown>();
+  const shown = new Set<string>();
+  return {
+    __esModule: true,
+    __triggers: triggers,
+    __shown: shown,
+    AndroidCategory: { ALARM: 'alarm' },
+    AndroidVisibility: { PUBLIC: 1 },
+    AndroidNotificationSetting: { NOT_SUPPORTED: -1, DISABLED: 0, ENABLED: 1 },
+    TriggerType: { TIMESTAMP: 0 },
+    AlarmType: { SET_ALARM_CLOCK: 4 },
+    default: {
+      createTriggerNotification: jest.fn(async (n: { id: string }, trigger: unknown) => void triggers.set(n.id, { ...n, trigger })),
+      getTriggerNotificationIds: jest.fn(async () => [...triggers.keys()]),
+      getDisplayedNotifications: jest.fn(async () => [...shown].map((id) => ({ id }))),
+      cancelNotification: jest.fn(async (id: string) => { triggers.delete(id); shown.delete(id); }),
+      getNotificationSettings: jest.fn(async () => ({ android: { fullScreenIntent: 1 } })),
+      isBatteryOptimizationEnabled: jest.fn(async () => true),
+      openBatteryOptimizationSettings: jest.fn(async () => undefined),
+      getPowerManagerInfo: jest.fn(async () => ({ activity: null })),
+      openPowerManagerSettings: jest.fn(async () => undefined),
+      onBackgroundEvent: jest.fn(),
+    },
   };
 });
 

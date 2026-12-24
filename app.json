@@ -27,7 +27,8 @@
       },
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.SCHEDULE_EXACT_ALARM"
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_FULL_SCREEN_INTENT"
       ],
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
@@ -38,7 +39,8 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.ACTIVITY_RECOGNITION"
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.ACCESS_NOTIFICATION_POLICY"
       ]
     },
     "web": {
@@ -98,7 +100,8 @@
         "expo-notifications",
         {
           "color": "#174A59",
-          "icon": "./assets/images/android-icon-monochrome.png"
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "sounds": ["./assets/sounds/alarma.wav"]
         }
       ],
       [
@@ -107,6 +110,7 @@
           "faceIDPermission": "BUDDY guarda tus claves de forma segura en este iPhone."
         }
       ],
+      "./plugins/with-alarm-activity",
       "expo-status-bar",
       "expo-web-browser"
     ],

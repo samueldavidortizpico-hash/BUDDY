@@ -8,7 +8,7 @@
  * Solo en la sesión del adulto mayor. Ante la duda (sin red, sesión vencida) se conservan los avisos: es preferible uno de más
  * que ninguno.
  */
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
 import { deviceId, getMe, getOccurrences, heartbeat, isApiError, onWrite, registerDevice, type ApiErrorCode, type Occurrence } from '@/api';
@@ -16,7 +16,10 @@ import { authService } from '@/auth/instance';
 import { secureKeys } from '@/auth/secure-store';
 import type { SignedIn } from '@/auth/service';
 import { FEATURES } from '@/config/features';
+import { lastRingMin } from '@/domain/alarm';
+import { useDb } from '@/infrastructure/local/db';
 import { cancelServerDoses, notificationPermission, scheduleServerDoses } from '@/infrastructure/notifications';
+import { alarmRings, useAlarmStore } from '@/state/alarm';
 import { addDays, toISODate } from '@/utils/dates';
 
 /** Lo que iOS conserva pendiente por app. */
@@ -40,10 +43,13 @@ const IDLE: ReminderState = { status: 'idle', count: 0, until: null, error: null
 export const useReminders = create<ReminderState>(() => IDLE);
 const set = (next: Partial<ReminderState>) => useReminders.setState({ ...IDLE, ...next });
 
-/** Las que faltan por responder, de la más cercana a la más lejana. */
-export function nextDoses(occurrences: Occurrence[], now: number): Occurrence[] {
+/**
+ * Las que faltan por responder, de la más cercana a la más lejana. `tailMin`: las que ya pasaron siguen contando mientras les
+ * queden timbres.
+ */
+export function nextDoses(occurrences: Occurrence[], now: number, tailMin = 0): Occurrence[] {
   return occurrences
-    .filter((o) => o.status === 'PENDING' && Date.parse(o.dueAt) > now)
+    .filter((o) => o.status === 'PENDING' && Date.parse(o.dueAt) + tailMin * 60_000 > now)
     .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))
     .slice(0, MAX_REMINDERS);
 }
@@ -98,7 +104,11 @@ async function sync(): Promise<void> {
   try {
     // Un día de margen a cada lado: las fechas son las del adulto mayor y este celular puede estar en otra zona.
     const today = toISODate(new Date());
-    doses = nextDoses((await getOccurrences(s.userId, addDays(today, -1), addDays(today, 7))).occurrences, Date.now());
+    const { occurrences } = await getOccurrences(s.userId, addDays(today, -1), addDays(today, 7));
+    // Respondida aquí y todavía sin enviar: el servidor la da por pendiente, pero no debe volver a sonar.
+    const local = useDb.getState().doses;
+    const open = occurrences.filter((o) => !['taken', 'skipped'].includes(local[o.occId]?.status ?? ''));
+    doses = nextDoses(open, Date.now(), Platform.OS === 'android' ? lastRingMin(alarmRings()) : 0);
   } catch (e) {
     if (isApiError(e, 'CONSENT_PENDING')) doses = [];
     else error = isApiError(e) ? e.code : 'UNKNOWN';
@@ -106,7 +116,7 @@ async function sync(): Promise<void> {
   const still = elderSession();
   if (!still || markOf(still) !== markOf(s)) return; // la sesión cambió mientras tanto: ya hay otra revisión en cola
 
-  const { count, until, failed } = await scheduleServerDoses(s.userId, doses);
+  const { count, until, failed } = await scheduleServerDoses(s.userId, doses, alarmRings());
   set({ status: 'scheduled', count, until, error: error ?? (failed ? 'SYSTEM' : null) });
   // Ningún celular recibe los avisos del servidor: este los toma. Si falla, se repite en la próxima revisión; los locales ya están.
   if (active === 'none') void registerDevice({ takeOver: true }).catch(() => undefined);
@@ -130,11 +140,13 @@ export function startReminders(): () => void {
   run();
   const offSession = authService.subscribe(run);
   const offWrite = onWrite(run);
+  const offAlarm = useAlarmStore.subscribe(run);
   const app = AppState.addEventListener('change', (state) => state === 'active' && run());
   const timer = setInterval(run, REFRESH_MS);
   return () => {
     offSession();
     offWrite();
+    offAlarm();
     app.remove();
     clearInterval(timer);
   };
