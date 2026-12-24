@@ -1,5 +1,5 @@
 /**
- * Carrusel de la primera apertura (V4.4): progreso "Paso n de 4", "Omitir" solo antes del último paso y la misma
+ * Carrusel de la primera apertura (V4.4): progreso "n de 4", "Omitir" solo antes del último paso y la misma
  * salida de siempre (recordar `introSeen` y volver a Bienvenido) con "Siguiente" en el paso 4 y con "Omitir".
  */
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -43,7 +43,7 @@ it('en el paso 4 no aparece "Omitir" y "Siguiente" recuerda la presentación y v
   const next = () => fireEvent.press(screen.getByRole('button', { name: strings.common.next }));
   for (let k = 2; k <= 4; k++) {
     await next();
-    expect(screen.getByText(`Paso ${k} de 4`)).toBeTruthy();
+    expect(screen.getByText(`${k} de 4`)).toBeTruthy();
   }
   expect(screen.queryByRole('button', { name: S.skip })).toBeNull();
   expect(mockReplace).not.toHaveBeenCalled();

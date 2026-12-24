@@ -1,7 +1,10 @@
 import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
+import { Button } from '@/components/button';
+import { ConfirmDialog } from '@/components/feedback';
 import { type IconName } from '@/components/icon';
 import { ListRow } from '@/components/list-row';
 import { ScreenContainer } from '@/components/screen-container';
@@ -9,7 +12,7 @@ import { ScreenHeader } from '@/components/screen-header';
 import { FEATURES } from '@/config/features';
 import { strings } from '@/i18n';
 import { useActiveElder } from '@/state/data';
-import { useSession } from '@/state/session';
+import { sessionActions, useSession } from '@/state/session';
 import { radius, spacing, type Domain } from '@/theme';
 import { makeStyles, useTheme } from '@/theme/provider';
 
@@ -28,6 +31,7 @@ export default function Settings() {
   const s = useStyles();
   const user = useSession((x) => x.user);
   const elder = useActiveElder();
+  const [out, setOut] = useState(false);
   const groups: Item[][] = [
     [
       { key: 'account', icon: 'user', domain: 'petrol', label: S.sections.account },
@@ -45,7 +49,8 @@ export default function Settings() {
       ...(FEATURES.paidPlans ? [{ key: 'plan', icon: 'sparkle' as IconName, domain: 'mood' as Domain, label: S.sections.plan, ...(FEATURES.serverData ? { href: '/plus' as Href } : {}) }] : []),
       { key: 'legal', icon: 'shield', domain: 'slate', label: S.sections.legal },
       { key: 'devices', icon: 'watch', domain: 'slate', label: S.sections.devices },
-      { key: 'advanced', icon: 'settings', domain: 'slate', label: S.sections.advanced },
+      // Con servidor, "Avanzado" solo tiene las herramientas de desarrollo.
+      ...(!FEATURES.serverData || FEATURES.devTools ? [{ key: 'advanced', icon: 'settings' as IconName, domain: 'slate' as const, label: S.sections.advanced }] : []),
       { key: 'about', icon: 'info', domain: 'slate', label: S.sections.about },
     ],
   ];
@@ -72,7 +77,11 @@ export default function Settings() {
             ))}
           </View>
         ))}
+        <Button label={S.signOut} icon="logout" variant="outline" onPress={() => setOut(true)} />
       </View>
+      <ConfirmDialog visible={out} title={S.signOutTitle} body={S.signOutBody} confirmLabel={S.signOut} onCancel={() => setOut(false)}
+        onConfirm={async () => { setOut(false); await sessionActions.signOut(); router.replace('/'); }}
+      />
     </ScreenContainer>
   );
 }

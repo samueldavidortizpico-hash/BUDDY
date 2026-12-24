@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Checkbox, Field } from '@/components/forms';
 import { Icon } from '@/components/icon';
+import { PRIVACY_URL } from '@/config/env';
 import { AuthError } from '@/domain/auth';
 import { isAcceptablePassword, isValidEmail, isValidName, passwordStrength } from '@/domain/validation';
 import { AuthShell } from '@/features/auth/auth-shell';
@@ -165,6 +166,14 @@ export default function SignUp() {
             style={{ color: t.hc ? t.c.text : t.ink.info, textDecorationLine: 'underline' }}
           >
             {A.termsLink}
+          </Text>
+          {` ${A.termsAnd} `}
+          <Text
+            accessibilityRole="link"
+            onPress={() => (PRIVACY_URL ? void Linking.openURL(PRIVACY_URL) : router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } }))}
+            style={{ color: t.hc ? t.c.text : t.ink.info, textDecorationLine: 'underline' }}
+          >
+            {A.privacyLink}
           </Text>
         </AppText>
       </Checkbox>

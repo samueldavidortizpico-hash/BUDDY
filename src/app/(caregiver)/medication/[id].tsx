@@ -1,3 +1,4 @@
+import { FEATURES } from '@/config/features';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -89,6 +90,9 @@ export default function MedicationDetail() {
         {/* V5: la ficha vive en el coral de medicamentos; etiquetas e iconos toman el tono del dominio. */}
         <Card variant="gradient" domain="medication" style={s.block}>
           {med.photoUri ? <Image source={{ uri: med.photoUri }} style={s.photo} contentFit="cover" accessibilityLabel={M.photo} /> : null}
+          {FEATURES.serverData && med.photoUri && med.photoUri !== med.remote?.photoSent ? (
+            <AppText variant="secondary" color={dom.text}>{med.remote?.photoAt === undefined ? M.photoNotYet : M.photoNotSent}</AppText>
+          ) : null}
           <View style={s.dataHead}>
             {big ? null : <IconTile icon="meds" domain="medication" size={56} />}
             {/* El nombre es el héroe aquí y no en el encabezado, donde se partía junto a "Editar". */}

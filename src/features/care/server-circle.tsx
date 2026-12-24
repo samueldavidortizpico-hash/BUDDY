@@ -23,6 +23,7 @@ import {
   revokeInvite,
   revokeLink,
   saveTrustedContact,
+  transferPrimary,
   type ApiErrorCode,
   type ElderLink,
   type Invite,
@@ -33,7 +34,10 @@ import {
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { ConfirmDialog } from '@/components/feedback';
 import { Field, Segmented } from '@/components/forms';
+import { PhoneField } from '@/components/phone-field';
+import { splitPhone, toE164 } from '@/domain/validation';
 import { Skeleton } from '@/components/states';
 import { FEATURES } from '@/config/features';
 import { syncNow } from '@/sync';
@@ -80,6 +84,7 @@ export function ServerCircle({ elderId, name }: { elderId: string; name: string 
   const [links, setLinks] = useState<ElderLink[] | null>(null);
   const [error, setError] = useState<ApiErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
+  const [heir, setHeir] = useState<ElderLink | null>(null);
 
   const load = useCallback(() => {
     Promise.all([getInvites(elderId), getElderLinks(elderId)]).then(
@@ -160,6 +165,7 @@ export function ServerCircle({ elderId, name }: { elderId: string; name: string 
               {l.status === 'PENDING' ? <AppText variant="secondary">Aún no termina de unirse.</AppText> : null}
               {l.hasDevice === false ? <AppText variant="secondary">No tiene BUDDY con avisos en su celular: no le llegan las alertas.</AppText> : null}
               {l.paused ? <AppText variant="secondary">En pausa por el tope de tu plan. Sigue recibiendo alertas y avisos de ayuda.</AppText> : null}
+              {l.isPrimary || l.status !== 'ACTIVE' ? null : <Button label="Hacer cuidador principal" size="sm" variant="tonal" tone="mint" disabled={busy} onPress={() => setHeir(l)} />}
               {l.isPrimary ? null : <Button label="Quitar del círculo" size="sm" variant="ghost" disabled={busy} onPress={() => run(() => revokeLink(elderId, l.caregiverId))} />}
             </View>
           ))
@@ -176,6 +182,15 @@ export function ServerCircle({ elderId, name }: { elderId: string; name: string 
       </Card>
 
       <TrustedContactEditor elderId={elderId} name={name} />
+      <ConfirmDialog
+        visible={!!heir}
+        title={`¿${heir?.displayName ?? 'Esta persona'} será el cuidador principal?`}
+        body={`Solo el principal agrega medicamentos, invita y ve el resumen de ${name}. Tú quedarás como familiar. Para volver, tendrá que pasártelo.`}
+        confirmLabel="Pasar el papel"
+        loading={busy}
+        onCancel={() => setHeir(null)}
+        onConfirm={() => void run(() => transferPrimary(elderId, heir!.caregiverId)).then(() => { setHeir(null); void syncNow(); })}
+      />
     </View>
   );
 }
@@ -210,7 +225,7 @@ function TrustedContactEditor({ elderId, name }: { elderId: string; name: string
     setBusy(true);
     setError(null);
     try {
-      const phone = form.phone.replace(/[\s()-]/g, '');
+      const phone = toE164(form.phone) ?? form.phone.trim(); // si no vale, lo dice el servidor
       setContact(await saveTrustedContact(elderId, { name: form.name.trim(), phone, ...(contact ? { version: contact.version } : {}) }));
     } catch (e) {
       setError(codeOf(e));
@@ -231,9 +246,9 @@ function TrustedContactEditor({ elderId, name }: { elderId: string; name: string
       {contact === undefined && !error ? <Skeleton height={48} /> : null}
       {contact ? <AppText variant="secondaryStrong">{CONSENT_STATE[contact.consent ?? ''] ?? ''}</AppText> : null}
       <Field label="Nombre" value={form.name} onChangeText={(v) => setForm((f) => ({ ...f, name: v }))} maxLength={80} />
-      <Field label="Teléfono" hint="Con indicativo: +57 300 123 4567" keyboardType="phone-pad" value={form.phone} onChangeText={(v) => setForm((f) => ({ ...f, phone: v }))} />
+      <PhoneField label="Teléfono" hint="Celular de 10 dígitos o fijo con indicativo (601…)" value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} />
       {error ? <AppText variant="secondaryStrong">{circleError(error)}</AppText> : null}
-      <Button label="Guardar contacto" loading={busy} disabled={!form.name.trim() || !form.phone.trim()} onPress={() => void save()} />
+      <Button label="Guardar contacto" loading={busy} disabled={!form.name.trim() || !splitPhone(form.phone).number.trim()} onPress={() => void save()} />
       {contact ? (
         <Button
           label="Quitar contacto"

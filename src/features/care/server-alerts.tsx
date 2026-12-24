@@ -4,6 +4,7 @@
  * Reglas (buddy-medical-safety): una alerta nunca es una emergencia; "sin confirmar" no es "no la tomó"; "el celular no se
  * comunica" nunca es "le pasó algo". Sin datos se dice "Aún no hay registros", nunca "Todo bien". Solo cuentas, sin conclusiones.
  */
+import { useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 
@@ -14,7 +15,7 @@ import { Card } from '@/components/card';
 import { Skeleton } from '@/components/states';
 import { FEATURES } from '@/config/features';
 import { notificationPermission, notificationsSupported, type PermissionState } from '@/infrastructure/notifications';
-import { useRecords } from '@/state/data';
+import { useElders, useRecords } from '@/state/data';
 import { useSession } from '@/state/session';
 import { useSyncStatus } from '@/sync';
 import { spacing } from '@/theme';
@@ -63,6 +64,8 @@ export function ServerAlerts({ elderId }: { elderId: string }) {
   const t = useTheme();
   const me = useSession((st) => st.user?.id);
   const meds = useRecords('medications');
+  const router = useRouter();
+  const elder = useElders().find((e) => e.id === elderId);
   const synced = useSyncStatus((st) => st.lastSyncAt);
   const [alerts, setAlerts] = useState<ServerAlert[] | null>(null);
   const [error, setError] = useState<ApiErrorCode | null>(null);
@@ -113,6 +116,12 @@ export function ServerAlerts({ elderId }: { elderId: string }) {
             <AppText variant="caption" color={t.c.muted}>
               {ago(a.openedAt)}
             </AppText>
+            {a.kind === 'UNCONFIRMED' || a.kind === 'HELP' || a.kind === 'CALL' || a.kind === 'SILENCE' ? (
+              <View style={s.row}>
+                {elder?.phone ? <Button label={`Llamar a ${elder.firstName}`} icon="phone" size="md" variant="white" onPress={() => void Linking.openURL(`tel:${elder.phone!.replace(/[^\d+]/g, '')}`)} /> : null}
+                {FEATURES.location ? <Button label="Ver dónde está" icon="location" size="md" variant="white" onPress={() => router.push('/location' as Href)} /> : null}
+              </View>
+            ) : null}
             <Button
               label="Me encargo"
               size="sm"
@@ -235,4 +244,5 @@ export function ServerDaySummary({ elderId, name }: { elderId: string; name: str
 
 const s = StyleSheet.create({
   stack: { gap: spacing.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

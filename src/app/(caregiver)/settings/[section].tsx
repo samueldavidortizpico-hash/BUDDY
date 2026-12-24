@@ -1,3 +1,4 @@
+import { NOTICE_MIN } from '@/domain/alarm';
 import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import * as Speech from 'expo-speech';
@@ -7,12 +8,14 @@ import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/app-text';
 import { PRIVACY_URL } from '@/config/env';
 import { FEATURES } from '@/config/features';
+import { deletionDate } from '@/features/account/server-person';
 import { ServerAccountData } from '@/features/account/server-account';
+import { AlarmSettings, PhoneGuide } from '@/features/alarm/alarm-settings';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ConfirmDialog, useToast } from '@/components/feedback';
-import { Chip, Field, Segmented, Stepper, Toggle } from '@/components/forms';
-import { Icon } from '@/components/icon';
+import { Chip, Field, Segmented, Stepper, Toggle, YesNoSwitch } from '@/components/forms';
+import { Icon, type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { BuddyRobot } from '@/components/robot';
 import { PLAN_ORDER, PLANS, type PlanId } from '@/config/plans';
@@ -35,7 +38,7 @@ import { elderActions } from '@/state/actions';
 import { disableDemo, enableDemo } from '@/state/demo';
 import { useAccount, useActiveElder, useElders } from '@/state/data';
 import { sessionActions, useSession } from '@/state/session';
-import { radius, spacing, touch, type TextScale } from '@/theme';
+import { radius, spacing, touch, type Domain, type TextScale } from '@/theme';
 import { makeStyles, useAppearanceStore, useTheme, type AppearanceMode } from '@/theme/provider';
 
 const S = strings.settings;
@@ -130,14 +133,15 @@ function Account() {
           }
         }}
       />
-      <AppText variant="caption" color={t.c.muted}>{S.authNote}</AppText>
-      <Button label="Código de recuperación" icon="lock" variant="ghost" size="md" onPress={() => router.push('/settings/recovery' as Href)} />
+      <AppText variant="caption" color={t.c.muted}>{FEATURES.serverData ? S.authNoteServer : S.authNote}</AppText>
+      {FEATURES.serverData ? null : <Button label="Código de recuperación" icon="lock" variant="ghost" size="md" onPress={() => router.push('/settings/recovery' as Href)} />}
       <Button label="Ver la pantalla de mi persona" icon="eye" variant="ghost" size="md" onPress={() => router.push('/preview')} />
       <Button label={S.signOut} icon="logout" onPress={() => setOut(true)} />
       <ConfirmDialog visible={out} title={S.signOutTitle} body={S.signOutBody} confirmLabel={S.signOut} onCancel={() => setOut(false)}
         onConfirm={async () => { setOut(false); await sessionActions.signOut(); router.replace('/'); }}
       />
-      <Button label={S.deleteAccount} icon="trash" variant="danger" size="md" onPress={() => setDel(true)} />
+      {/* Con servidor el borrado tiene 7 días de plazo y se pide y se cancela en Legal y permisos. */}
+      <Button label={S.deleteAccount} icon="trash" variant="danger" size="md" onPress={() => (FEATURES.serverData ? router.push('/settings/legal' as Href) : setDel(true))} />
       {/* La contraseña, el error y la espera viven DENTRO del diálogo: antes el campo quedaba detrás, en la pantalla. */}
       <ConfirmDialog visible={del} title={S.deleteTitle} body={S.deleteBody} confirmLabel={S.deleteAccount} destructive loading={delBusy} error={delErr} onCancel={closeDelete}
         onConfirm={async () => {
@@ -241,7 +245,6 @@ function MyAlerts() {
 /** Aviso escalonado de cada toma (V3.0): segundo aviso y "sin confirmar", en minutos desde la hora. */
 function EscalationPrefs() {
   const t = useTheme();
-  const s = useStyles();
   const elder = useActiveElder();
   if (!elder) return null;
   const E = S.escalation;
@@ -249,12 +252,19 @@ function EscalationPrefs() {
   const set = (patch: Partial<typeof e>) => elderActions.update(elder.id, { screen: { ...elder.screen, ...escalationOf({ ...e, ...patch }) } });
   const min = (n: number) => E.minutes(n);
   return (
-    <Card style={s.stack}>
-      <AppText variant="h3">{E.title}</AppText>
-      <AppText variant="secondary" color={t.c.muted}>{E.body(elder.firstName)}</AppText>
-      <Stepper label={E.remind} value={e.remindAfterMin} min={5} max={e.unconfirmedAfterMin - 5} step={5} onChange={(v) => set({ remindAfterMin: v })} format={min} />
-      <Stepper label={E.unconfirmed} value={e.unconfirmedAfterMin} min={e.remindAfterMin + 5} max={120} step={5} onChange={(v) => set({ unconfirmedAfterMin: v })} format={min} />
-      <AppText variant="caption" color={t.c.muted}>{E.note}</AppText>
+    <>
+    <Topic icon="meds" domain="medication" title={E.title}>
+      <AppText variant="secondary" color={t.domains.medication.text}>{FEATURES.serverData ? E.server(elder.remote?.alarmProfile?.caregiverNoticeMin ?? NOTICE_MIN) : E.body(elder.firstName)}</AppText>
+      {/* Con servidor los tiempos salen del perfil de alarma: mostrar controles que no cambian nada sería mentir. */}
+      {FEATURES.serverData ? null : (
+        <>
+          <Stepper label={`${E.remind}, ${E.after}`} value={e.remindAfterMin} min={5} max={e.unconfirmedAfterMin - 5} step={5} onChange={(v) => set({ remindAfterMin: v })} format={min} />
+          <Stepper label={`${E.unconfirmed}, ${E.after}`} value={e.unconfirmedAfterMin} min={e.remindAfterMin + 5} max={120} step={5} onChange={(v) => set({ unconfirmedAfterMin: v })} format={min} />
+        </>
+      )}
+      <AppText variant="caption" color={t.domains.medication.muted}>{FEATURES.serverData ? E.noteServer : E.note}</AppText>
+    </Topic>
+    <Topic icon="phone" domain="followUp" title={E.silenceTitle}>
       <Stepper
         label={E.silence(elder.firstName)}
         value={elder.screen.silenceHours ?? DEFAULT_SILENCE_HOURS}
@@ -264,9 +274,29 @@ function EscalationPrefs() {
         onChange={(v) => elderActions.update(elder.id, { screen: { ...elder.screen, silenceHours: v } })}
         format={E.hours}
       />
-      <AppText variant="caption" color={t.c.muted}>{E.silenceNote}</AppText>
-      <TimeField label={E.summaryTime} value={elder.summaryTime ?? '20:00'} onChange={(v) => elderActions.update(elder.id, { summaryTime: v })} />
-      <AppText variant="caption" color={t.c.muted}>{E.summaryNote}</AppText>
+      <AppText variant="caption" color={t.domains.followUp.muted}>{FEATURES.serverData ? E.silenceNoteServer : E.silenceNote}</AppText>
+    </Topic>
+    <Topic icon="chart" domain="activity" title={E.summaryTitle}>
+      <AppText variant="secondaryStrong" color={t.domains.activity.text}>{E.summaryAsk(elder.firstName)}</AppText>
+      <YesNoSwitch label={E.summaryTitle} value={elder.summaries !== 'none'} onChange={(v) => elderActions.update(elder.id, { summaries: v ? 'daily' : 'none' })} />
+      {elder.summaries === 'none' ? null : <TimeField label={E.summaryTime} value={elder.summaryTime ?? '20:00'} onChange={(v) => elderActions.update(elder.id, { summaryTime: v })} />}
+      <AppText variant="caption" color={t.domains.activity.muted}>{E.summaryNote}</AppText>
+    </Topic>
+    </>
+  );
+}
+
+/** Un tema de los avisos con el color y el icono de su categoría. */
+function Topic({ icon, domain, title, children }: { icon: IconName; domain: Domain; title: string; children: React.ReactNode }) {
+  const t = useTheme();
+  const s = useStyles();
+  return (
+    <Card variant="gradient" domain={domain} style={s.stack}>
+      <View style={s.personHead}>
+        <IconTile icon={icon} domain={domain} />
+        <AppText variant="h3" color={t.domains[domain].text} style={s.flex} accessibilityRole="header">{title}</AppText>
+      </View>
+      {children}
     </Card>
   );
 }
@@ -274,7 +304,6 @@ function EscalationPrefs() {
 /** Umbrales del motor de recomendaciones, por persona. Los define el cuidador o el médico; BUDDY no diagnostica. */
 function Thresholds() {
   const t = useTheme();
-  const s = useStyles();
   const elder = useActiveElder();
   const userId = useSession((x) => x.user?.id ?? '');
   const saved = useDb((x) => (elder ? (x.drafts[userId]?.[`reco.thresholds.${elder.id}`] as RecoThresholds | undefined) : undefined));
@@ -284,21 +313,29 @@ function Thresholds() {
   const set = (patch: Partial<RecoThresholds>) => feedActions.setThresholds(elder.id, { ...th, ...patch });
   const days = (n: number) => strings.meds.daysUnit(n);
   return (
-    <Card style={s.stack}>
-      <AppText variant="h3">{F.thresholds}</AppText>
-      <AppText variant="caption" color={t.c.muted}>{F.thresholdsNote}</AppText>
-      <AppText variant="secondaryStrong">{F.moodDays}</AppText>
+    <>
+    <AppText variant="h3" accessibilityRole="header">{F.thresholds}</AppText>
+    <AppText variant="caption" color={t.c.muted}>{F.thresholdsNote}</AppText>
+    <Topic icon="smile" domain="mood" title={F.moodDays}>
       <Stepper label={F.thresholdLevels.first} value={th.moodDays[0]} min={1} max={th.moodDays[1]} onChange={(v) => set({ moodDays: [v, th.moodDays[1], th.moodDays[2]] })} format={days} />
       <Stepper label={F.thresholdLevels.strong} value={th.moodDays[1]} min={th.moodDays[0]} max={th.moodDays[2]} onChange={(v) => set({ moodDays: [th.moodDays[0], v, th.moodDays[2]] })} format={days} />
       <Stepper label={F.thresholdLevels.alarm} value={th.moodDays[2]} min={th.moodDays[1]} max={60} onChange={(v) => set({ moodDays: [th.moodDays[0], th.moodDays[1], v] })} format={days} />
-      <AppText variant="secondaryStrong">{F.sleepDays}</AppText>
+    </Topic>
+    <Topic icon="moon" domain="sleep" title={F.sleepDays}>
       <Stepper label={F.thresholdLevels.first} value={th.sleepDays[0]} min={1} max={th.sleepDays[1]} onChange={(v) => set({ sleepDays: [v, th.sleepDays[1], th.sleepDays[2]] })} format={days} />
       <Stepper label={F.thresholdLevels.alarm} value={th.sleepDays[1]} min={th.sleepDays[0]} max={th.sleepDays[2]} onChange={(v) => set({ sleepDays: [th.sleepDays[0], v, th.sleepDays[2]] })} format={days} />
       <Stepper label={F.thresholdLevels.consult} value={th.sleepDays[2]} min={th.sleepDays[1]} max={60} onChange={(v) => set({ sleepDays: [th.sleepDays[0], th.sleepDays[1], v] })} format={days} />
+    </Topic>
+    <Topic icon="meds" domain="medication" title={strings.health.meds}>
       <Stepper label={F.adherence} value={Math.round(th.adherence * 100)} min={50} max={100} step={5} onChange={(v) => set({ adherence: v / 100 })} format={(v) => `${v} %`} />
+    </Topic>
+    <Topic icon="drop" domain="water" title={strings.health.water}>
       <Stepper label={F.waterDays} value={th.waterDays} min={1} max={7} onChange={(v) => set({ waterDays: v })} format={days} />
+    </Topic>
+    <Topic icon="chat" domain="contact" title={S.escalation.checkinTitle}>
       <Stepper label={F.checkinDays} value={th.checkinDays} min={1} max={7} onChange={(v) => set({ checkinDays: v })} format={days} />
-    </Card>
+    </Topic>
+    </>
   );
 }
 
@@ -336,6 +373,8 @@ function NotificationsSection() {
       />
       <TimeField label={N.apptTime} value={prefs.apptNoticeTime ?? '18:00'} onChange={(v) => elderActions.update(elder.id, { screen: { ...prefs, apptNoticeTime: v } })} />
       <Row label={N.showMedName} hint={N.showMedNameHint} value={!!prefs.showMedName} onChange={(v) => elderActions.update(elder.id, { screen: { ...prefs, showMedName: v } })} />
+      <AlarmSettings elder={FEATURES.serverData ? elder : undefined} />
+      <PhoneGuide />
       <AppText variant="caption" color={t.c.muted}>{N.honest}</AppText>
     </View>
   );
@@ -359,12 +398,14 @@ function People() {
             <View style={s.flex}>
               <AppText variant="bodyStrong">{`${e.firstName} ${e.lastName}`.trim()}</AppText>
               {e.id === active?.id || !e.setupDone ? <AppText variant="caption" color={t.c.muted}>{e.id === active?.id ? S.active : strings.summary.resume}</AppText> : null}
+              {e.remote?.deletionAt ? <AppText variant="captionStrong" color={t.ink.danger}>{`Se eliminará el ${deletionDate(e.remote.deletionAt)}`}</AppText> : null}
             </View>
           </View>
           <View style={s.wrapRow}>
             {e.id !== active?.id ? <Button label={S.makeActive} size="sm" variant="ghost" onPress={() => elderActions.setActive(e.id)} /> : null}
+            <Button label={strings.profile.open} icon="user" size="sm" variant="ghost" onPress={() => router.push({ pathname: '/settings/profile/[elderId]', params: { elderId: e.id } } as unknown as Href)} />
             <Button label={strings.common.edit} size="sm" variant="ghost" onPress={() => router.push({ pathname: '/setup', params: { elderId: e.id } })} />
-            {e.setupDone ? <Button label={strings.setup.access.manage} icon="lock" size="sm" variant="ghost" onPress={() => router.push({ pathname: '/settings/access/[elderId]', params: { elderId: e.id } } as unknown as Href)} /> : null}
+            {e.setupDone || e.remote ? <Button label={FEATURES.serverData ? 'Acceso y datos' : strings.setup.access.manage} icon="lock" size="sm" variant="ghost" onPress={() => router.push({ pathname: '/settings/access/[elderId]', params: { elderId: e.id } } as unknown as Href)} /> : null}
           </View>
         </Card>
       ))}
@@ -478,7 +519,8 @@ function Advanced() {
           <AppText variant="caption" color={t.c.muted}>{strings.plus.testPlanHint}</AppText>
         </View>
       ) : null}
-      <Row
+      {/* Solo sin servidor: con él creaba una persona real que ocupaba el cupo del plan. */}
+      {FEATURES.serverData ? null : <Row
         label={S.demo}
         hint={S.demoBody}
         value={account.demoMode}
@@ -489,9 +531,10 @@ function Advanced() {
             toast(S.demoLoaded);
           } else disableDemo();
         }}
-      />
-      <Button label={S.reset} icon="trash" variant="danger" size="md" onPress={() => setReset(true)} />
-      <AppText variant="caption" color={t.c.muted}>{S.deleteDataBody}</AppText>
+      />}
+      {/* Con servidor los datos no viven aquí: borrar la caché solo confundiría (y perdería lo que falta enviar). */}
+      {FEATURES.serverData ? null : <Button label={S.reset} icon="trash" variant="danger" size="md" onPress={() => setReset(true)} />}
+      {FEATURES.serverData ? null : <AppText variant="caption" color={t.c.muted}>{S.deleteDataBody}</AppText>}
       <ConfirmDialog visible={reset} title={S.resetTitle} body={S.deleteDataBody} confirmLabel={S.reset} destructive onCancel={() => setReset(false)}
         onConfirm={() => {
           const acc = { ...account };

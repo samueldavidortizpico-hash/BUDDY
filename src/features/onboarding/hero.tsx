@@ -12,7 +12,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image as NativeImage, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -67,6 +67,12 @@ const ANGLE_150 = { start: { x: 0.25, y: 0.067 }, end: { x: 0.75, y: 0.933 } };
 const CARD_RADIUS = 36;
 const WINDOW_RADIUS = 28;
 
+/** Tamaño real del archivo; `ratio` solo si el sistema no lo dice (pruebas). */
+function naturalSize(art: { image: number; ratio: number }) {
+  const src = NativeImage.resolveAssetSource?.(art.image);
+  return src?.width && src.height ? { height: src.height, ratio: src.width / src.height } : { height: 190, ratio: art.ratio };
+}
+
 /** Los cuatro fondos planos apilados; cada uno aparece según cuánto se ha deslizado hacia su página (solo opacidad). */
 export function SlideBackgrounds({ x, width }: { x: SharedValue<number>; width: number }) {
   const t = useTheme();
@@ -114,9 +120,11 @@ export function Illustration({ index, x, width, cardWidth, height }: { index: nu
     return () => [float, pulse].forEach((v) => cancelAnimation(v));
   }, [reduce, art.detail, float, pulse]);
 
-  // La ventana ocupa el 80 % del alto de la tarjeta y conserva la proporción de la PNG.
-  const h = height * 0.8;
-  const w = Math.min(cardWidth - 32, h * art.ratio);
+  // La ventana conserva la proporción de la PNG y nunca la amplía más allá de su tamaño: las de hoy miden unos 146 × 190 y ampliadas
+  // se veían borrosas. Al reemplazar el archivo por el original grande (docs/referencias/primera-apertura/README.md), crece sola.
+  const natural = naturalSize(art);
+  const h = Math.min(height * 0.8, natural.height, (cardWidth - 32) / natural.ratio);
+  const w = h * natural.ratio;
   const circle = height * 0.76;
   const sparkScale = height / 340;
   const parallax = reduce ? 0 : 0.42;
@@ -152,7 +160,7 @@ export function Illustration({ index, x, width, cardWidth, height }: { index: nu
           </>
         )}
         <Animated.View style={[styles.window, { width: w, height: h, borderColor: t.hc ? t.c.border : t.dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.6)', borderWidth: t.hc ? 2 : 1 }, style]}>
-          <Image source={art.image} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+          <Image source={art.image} style={StyleSheet.absoluteFill} contentFit="contain" accessible={false} />
           {art.detail === 'sparkles' ? <Sparkles pulse={pulse} w={w} h={h} /> : null}
           {art.detail === 'ping' ? <Ping pulse={pulse} w={w} h={h} /> : null}
         </Animated.View>

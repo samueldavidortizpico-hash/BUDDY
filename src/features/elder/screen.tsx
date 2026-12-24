@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import * as Speech from 'expo-speech';
@@ -22,7 +23,7 @@ import { CareDataConsent, SyncNotice } from '@/features/sync/server-notices';
 import { planNotifications } from '@/domain/notifications';
 import { estimateStock } from '@/domain/stock';
 import { applyPlan } from '@/infrastructure/notifications';
-import { appointmentSeenKey, elderNow, reminderSeenKey, type ElderItem } from '@/domain/now';
+import { appointmentSeenKey, elderNow, reminderSeenKey, skipKey, type ElderItem } from '@/domain/now';
 import { directionsUrl } from '@/utils/maps';
 import { dayDoses, doseText, effectiveTime, escalationOf } from '@/domain/schedule';
 import { appointmentAddress, type Answer3 } from '@/domain/types';
@@ -198,6 +199,15 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const markSeen = (id: string) => {
     if (!preview) db.setDraft(userId, 'elder.seen', [...seen, id]);
   };
+  const unskip = (key: string) => {
+    if (!preview) db.setDraft(userId, 'elder.seen', seen.filter((x) => x !== key));
+  };
+  // Lo omitido hoy sigue a la vista, con su estado y la forma de volver a ello.
+  const skipped: { key: string; icon: IconName; domain: Domain; label: string; time: string }[] = [
+    ...meals.map((m) => ({ key: skipKey('meal', m.id, today), icon: 'food' as IconName, domain: 'food' as Domain, label: strings.setup.food.mealNames[m.kind], time: m.time })),
+    ...activities.map((a) => ({ key: skipKey('activity', a.id, today), icon: 'walk' as IconName, domain: 'activity' as Domain, label: a.title, time: a.time })),
+    ...(water?.times ?? []).map((time) => ({ key: skipKey('water', time, today), icon: 'drop' as IconName, domain: 'water' as Domain, label: E.glass, time })),
+  ].filter((x) => seen.includes(x.key));
   const thanks = () => {
     if (preview) return;
     successHaptic();
@@ -303,6 +313,22 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
           </View>
         </View>
       </Appear>
+
+      {skipped.length ? (
+        <View style={s.later}>
+          <AppText variant="h3" accessibilityRole="header">{E.skippedTitle}</AppText>
+          {skipped.map((x) => (
+            <View key={x.key} style={s.skipped}>
+              <IconTile icon={x.icon} domain={x.domain} />
+              <View style={s.flex}>
+                <AppText variant="bodyStrong">{x.label}</AppText>
+                <AppText variant="secondary" color={t.c.muted}>{`${formatClock(x.time)}. ${E.skipped}`}</AppText>
+              </View>
+              <Button label={E.unskip} accessibilityHint={x.label} size="md" variant="ghost" disabled={preview} onPress={() => unskip(x.key)} />
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       <View style={s.later}>
         <AppText variant="h3">{E.later}</AppText>
@@ -421,12 +447,18 @@ function ItemView({
       return (
         <View style={s.itemBody}>
           {title(E.doseTitle(medication.name))}
+          {medication.photoUri ? <Image source={{ uri: medication.photoUri }} style={s.medPhoto} contentFit="cover" accessibilityLabel={`Foto de ${medication.name}`} /> : null}
           <AppText variant="heroL" color={d.text} align="center" style={s.tabular}>
             {formatClock(effectiveTime(dose))}
           </AppText>
           <AppText variant="h3" color={d.text} align="center">
             {doseText(medication)}
           </AppText>
+          {medication.description ? (
+            <AppText variant="body" color={d.text} align="center">
+              {medication.description}
+            </AppText>
+          ) : null}
           {medication.instructions ? (
             <AppText variant="body" color={d.muted} align="center">
               {medication.instructions}
@@ -473,7 +505,7 @@ function ItemView({
             {formatClock(item.meal.time)}
           </AppText>
           <Button label={E.yes} icon="check" size="elder" disabled={preview} onPress={() => { if (preview) return; elderAnswers.meal(item.meal.id, 'yes', elderId); onThanks(); }} />
-          <Button label={E.notYet} variant="white" size="elder" disabled={preview} onPress={() => !preview && elderAnswers.meal(item.meal.id, 'no', elderId)} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('meal', item.meal.id, toISODate(new Date())))} />
         </View>
       );
     case 'activity':
@@ -486,7 +518,7 @@ function ItemView({
             </AppText>
           ) : null}
           <Button label={E.yes} icon="check" size="elder" disabled={preview} onPress={() => { if (preview) return; elderAnswers.activity(item.activity.id, true, elderId); onThanks(); }} />
-          <Button label={E.notYet} variant="white" size="elder" disabled={preview} onPress={() => !preview && elderAnswers.activity(item.activity.id, false, elderId)} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('activity', item.activity.id, toISODate(new Date())))} />
         </View>
       );
     case 'water':
@@ -496,7 +528,11 @@ function ItemView({
           <AppText variant="heroL" color={d.text} style={s.tabular}>
             {E.waterProgress(item.glasses, item.goal)}
           </AppText>
+          <AppText variant="h3" color={d.muted} align="center">
+            {E.waterAt(formatClock(item.time))}
+          </AppText>
           <Button label={E.waterBtn} icon="drop" size="elder" variant="solid" tone="sky" disabled={preview} onPress={() => { if (preview) return; elderAnswers.addWater(elderId); onThanks(); }} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('water', item.time, toISODate(new Date())))} />
         </View>
       );
     case 'appointment': {
@@ -605,11 +641,9 @@ function FaceButton({ kind, onPress, disabled }: { kind: Answer3; onPress: () =>
   const s = useStyles();
   const bg = { good: t.c.mintPale, regular: t.c.yellowPale, bad: t.c.coralPale }[kind];
   return (
-    <PressableScale haptic scaleTo={0.92} disabled={disabled} onPress={onPress} accessibilityLabel={strings.answers[kind]} style={s.faceBtn}>
-      <View style={[s.faceCircle, { backgroundColor: t.hc ? t.c.bg : bg }, t.hairline]}>
-        <Face kind={kind} size={72} />
-      </View>
-      <AppText variant="bodyStrong" align="center">{strings.answers[kind]}</AppText>
+    <PressableScale haptic scaleTo={0.97} disabled={disabled} onPress={onPress} accessibilityRole="button" accessibilityLabel={strings.answers[kind]} style={[s.faceBtn, { backgroundColor: t.hc ? t.c.bg : bg }, t.hairline]}>
+      <Face kind={kind} size={60} />
+      <AppText variant="h2" style={s.flex}>{strings.answers[kind]}</AppText>
     </PressableScale>
   );
 }
@@ -632,9 +666,10 @@ const useStyles = makeStyles((t) =>
     twoCol: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     autoAnswers: { width: '100%', gap: spacing.xs },
     full: { width: '100%' },
-    faces: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-    faceBtn: { alignItems: 'center', gap: spacing.xs, flexGrow: 1, flexBasis: 90 },
-    faceCircle: { width: 96, height: 96, borderRadius: 48, alignItems: 'center', justifyContent: 'center' },
+    faces: { gap: spacing.sm },
+    faceBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 84, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.card },
+    medPhoto: { alignSelf: 'stretch', height: 180, borderRadius: radius.card },
+    skipped: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.card, backgroundColor: t.c.surface, ...t.hairline },
     later: { marginTop: spacing.section, gap: spacing.sm },
     chipsScroll: { marginHorizontal: -spacing.screen },
     chips: { paddingHorizontal: spacing.screen, gap: spacing.sm, paddingVertical: spacing.xs },

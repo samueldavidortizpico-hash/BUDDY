@@ -49,6 +49,12 @@ export default function Summary() {
         <AppText variant="h3" color={t.c.text} style={s.flex} numberOfLines={2}>
           {S.greeting(user?.name.split(' ')[0] ?? '')}
         </AppText>
+        {/* Familia: corazón rojo sobre blanco. */}
+        {ready ? (
+          <Pressable onPress={() => router.push('/family' as Href)} accessibilityRole="button" accessibilityLabel={strings.family.title} hitSlop={4} style={({ pressed }) => [s.family, pressed && s.pressed]}>
+            <Icon name="heart" size={24} color={t.hc ? t.c.text : '#D92D3A'} strokeWidth={2.6} />
+          </Pressable>
+        ) : null}
         <IconButton icon="bell" label={S.alerts} showLabel={false} badge={unread} onPress={() => router.push('/alerts' as Href)} />
         {/* Siempre visible, también antes de registrar a la persona: Apariencia y Cerrar sesión viven en Ajustes. */}
         <IconButton icon="settings" label={strings.settings.title} showLabel={false} onPress={() => router.push('/settings' as Href)} />
@@ -83,6 +89,7 @@ export default function Summary() {
           {/* Las novedades no se riegan por el Inicio: una sola fila ordenada que abre la lista completa. */}
           {unread ? <NewsRow count={unread} latest={items[0]?.title} onPress={() => router.push('/alerts' as Href)} /> : null}
           <TodayTiles elder={ready} />
+          <Button label={strings.routine.addMed} icon="plus" variant="solid" tone="coral" onPress={() => router.push('/medication/new' as Href)} />
           <FirstSteps />
           <HomeEffects elder={ready} />
         </View>
@@ -276,6 +283,7 @@ const useStyles = makeStyles((t) =>
     personWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     person: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.min },
     avatar: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    family: { width: touch.min, height: touch.min, borderRadius: touch.min / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.hc ? t.c.bg : '#FFFFFF', ...t.hairline, ...t.shadow.soft },
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
     news: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.timeRow + 8, padding: spacing.md, borderRadius: radius.card, backgroundColor: t.c.surface, ...t.shadow.soft },
     newsDot: { minWidth: 32, height: 32, borderRadius: 16, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },

@@ -3,6 +3,7 @@
  * 7 días para arrepentirse. Mientras tanto todo sigue igual, también los recordatorios, y se puede cancelar aquí.
  * El archivo exportado no se guarda en el celular: va directo a la hoja de compartir del sistema.
  */
+import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 
@@ -23,7 +24,9 @@ const T = {
   deleteTitle: '¿Eliminar tu cuenta?',
   deleteBody:
     'Se borrará en 7 días junto con tus datos. Hasta entonces todo sigue igual y puedes cancelarlo aquí. Si eres el cuidador principal de alguien, primero hay que decidir qué pasa con su cuenta.',
-  primary: 'Eres el cuidador principal de alguien. Antes de eliminar tu cuenta, elimina también la suya o pide a otro familiar que sea el principal.',
+  primary: 'Eres el cuidador principal de alguien. Antes de eliminar tu cuenta, pásale ese papel a otro familiar (Familia, "Hacer cuidador principal") o elimina también la cuenta de esa persona (Mis personas).',
+  people: 'Ver mis personas',
+  family: 'Ver la familia',
   pending: (d: string) => `Tu cuenta se eliminará el ${d}. Hasta entonces todo sigue igual.`,
   cancel: 'No eliminar mi cuenta',
   cancelled: 'Listo: tu cuenta no se eliminará.',
@@ -35,6 +38,7 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { we
 export function ServerAccountData() {
   const t = useTheme();
   const toast = useToast();
+  const router = useRouter();
   const [deletionAt, setDeletionAt] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<'export' | 'delete' | 'cancel' | null>(null);
@@ -107,6 +111,12 @@ export function ServerAccountData() {
         <AppText accessibilityRole="alert" color={t.ink.danger}>
           {error}
         </AppText>
+      ) : null}
+      {error === T.primary ? (
+        <View style={s.stack}>
+          <Button label={T.family} icon="heart" variant="tonal" tone="mint" size="md" onPress={() => router.push('/settings/invite' as Href)} />
+          <Button label={T.people} icon="users" variant="tonal" tone="mint" size="md" onPress={() => router.push('/settings/people' as Href)} />
+        </View>
       ) : null}
 
       <ConfirmDialog

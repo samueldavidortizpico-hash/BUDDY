@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo } from 'react';
 import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { ZoomIn, useReducedMotion } from 'react-native-reanimated';
+import Animated, { Easing, ZoomIn, useReducedMotion } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -17,13 +17,14 @@ import { dailySummary, dayStatus, type StatusInput, type StatusLevel } from '@/d
 import { dayDoses, effectiveTime, escalationOf } from '@/domain/schedule';
 import type { Elder } from '@/domain/types';
 import { verify, type Heartbeat } from '@/domain/verification';
+import { useConsentPending } from '@/features/sync/server-notices';
 import { useNow } from '@/hooks/use-now';
 import { useDb } from '@/infrastructure/local/db';
 import { heartbeatKey } from '@/infrastructure/local/heartbeats';
 import { scheduleDailySummary } from '@/infrastructure/notifications';
 import { strings } from '@/i18n';
 import { useRecords, useUserId } from '@/state/data';
-import { spacing, type StatusKind } from '@/theme';
+import { motion, spacing, type StatusKind } from '@/theme';
 import { makeStyles, useTextScaleFactor, useTheme } from '@/theme/provider';
 import { formatClock, toClock, toISODate } from '@/utils/dates';
 
@@ -77,8 +78,8 @@ export function StatusHero({ elder, phone }: { elder: Elder; phone?: string }) {
   return (
     <Card variant="status" status={kind} style={s.hero}>
       <View accessible accessibilityRole="summary" accessibilityLabel={`${S.levels[st.level]}. ${st.reason}`} accessibilityLiveRegion="polite" style={s.heroBody}>
-        {/* V5: al cambiar de estado el icono vuelve a entrar con un resorte corto: el hijo nota que algo cambió. */}
-        <Animated.View key={kind} entering={reduce ? undefined : ZoomIn.springify().damping(20)} style={[s.heroIcon, { backgroundColor: t.hc ? t.c.bg : tone.accent }, t.hc && t.hairline]}>
+        {/* V5: al cambiar de estado el icono vuelve a entrar sin rebote: el hijo nota que algo cambió. */}
+        <Animated.View key={kind} entering={reduce ? undefined : ZoomIn.duration(motion.change).easing(Easing.out(Easing.cubic))} style={[s.heroIcon, { backgroundColor: t.hc ? t.c.bg : tone.accent }, t.hc && t.hairline]}>
           <Icon name={st.help ? 'shield' : look.icon} color={t.hc ? t.c.text : t.dark ? t.c.bg : '#FFFFFF'} size={30} strokeWidth={2.4} />
         </Animated.View>
         <AppText variant="display" color={tone.text} maxScale={1.4}>
@@ -111,6 +112,7 @@ export function TodayTiles({ elder }: { elder: Elder }) {
     (it) => (it.status === 'pending' || it.status === 'snoozed') && effectiveTime(it.dose) >= clock,
   );
   const goal = plan?.times.length ?? 0;
+  const consentPending = useConsentPending(elder.id);
   const tiles: { key: string; icon: IconName; domain: 'medication' | 'water' | 'mood'; label: string; value: string }[] = [
     { key: 'meds', icon: 'meds', domain: 'medication', label: H.meds, value: facts.doses.total ? S.facts.dosesValue(facts.doses.taken, facts.doses.total) : H.none },
     { key: 'water', icon: 'drop', domain: 'water', label: H.water, value: goal ? S.facts.dosesValue(Math.min(water, goal), goal) : water ? String(water) : H.none },
@@ -122,19 +124,19 @@ export function TodayTiles({ elder }: { elder: Elder }) {
       <View style={[s.tiles, column && s.tilesColumn]}>
         {tiles.map((x) => (
           // V5: cada mosaico lleva el tinte de su dominio (coral, azul, lavanda) en vez de tres tarjetas blancas iguales.
-          <Card key={x.key} variant="gradient" domain={x.domain} padding={spacing.md} style={[s.tile, column ? s.tileWide : s.tileThird]}>
+          <Card key={x.key} variant="gradient" domain={x.domain} padding={column ? spacing.md : spacing.sm} style={[s.tile, column ? s.tileWide : s.tileThird]}>
             <View style={[column ? s.tileWideBody : s.tileBody]} accessible accessibilityLabel={`${x.label}: ${x.value}`}>
               <IconTile icon={x.icon} domain={x.domain} />
-              <View style={column ? s.flex : null}>
-                <AppText variant="h3" color={t.domains[x.domain].text} style={s.tabular}>{x.value}</AppText>
-                <AppText variant="caption" color={t.domains[x.domain].muted}>{x.label}</AppText>
+              <View style={column ? s.flex : s.tileText}>
+                <AppText variant={/\d/.test(x.value) ? 'h3' : 'secondaryStrong'} align={column ? undefined : 'center'} color={t.domains[x.domain].text} style={s.tabular}>{x.value}</AppText>
+                <AppText variant="caption" align={column ? undefined : 'center'} color={t.domains[x.domain].muted}>{x.label}</AppText>
               </View>
             </View>
           </Card>
         ))}
       </View>
       <View style={s.lines}>
-        <Line icon="clock" text={next ? H.next(next.medication.name, formatClock(effectiveTime(next.dose))) : facts.doses.total ? H.noNext : H.noMeds} />
+        <Line icon="clock" text={next ? H.next(next.medication.name, formatClock(effectiveTime(next.dose))) : facts.doses.total ? H.noNext : !input.meds.length ? H.noMeds : consentPending ? H.waitingConsent(elder.firstName) : H.noDosesToday} />
         <Line icon="phone" text={facts.lastSignal ? H.signal(facts.lastSignal) : H.noSignal(elder.firstName)} />
       </View>
     </View>
@@ -161,7 +163,7 @@ export function useDailySummaryNotice(elder: Elder) {
   const line = dailySummary(input);
   const time = elder.summaryTime ?? '20:00';
   const asOf = formatClock(toClock(input.now));
-  const body = line ? S.summaryBody(elder.firstName, asOf, line) : null;
+  const body = line && elder.summaries !== 'none' ? S.summaryBody(elder.firstName, asOf, line) : null;
   useEffect(() => {
     const [h, m] = time.split(':').map(Number);
     const when = new Date(input.now.getFullYear(), input.now.getMonth(), input.now.getDate(), h, m);
@@ -181,7 +183,8 @@ const useStyles = makeStyles((t) =>
     tiles: { flexDirection: 'row', gap: spacing.sm },
     tilesColumn: { flexDirection: 'column' },
     tile: { overflow: 'hidden' },
-    tileBody: { gap: spacing.sm },
+    tileBody: { flex: 1, gap: spacing.sm, alignItems: 'center' },
+    tileText: { alignSelf: 'stretch', alignItems: 'center' },
     tileWideBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     tileThird: { flex: 1, minWidth: 0 },
     tileWide: {},

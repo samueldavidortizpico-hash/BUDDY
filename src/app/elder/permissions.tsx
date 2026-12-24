@@ -11,8 +11,11 @@ import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { FEATURES } from '@/config/features';
 import { ElderLocation } from '@/features/elder/location';
+import { ServerConsent } from '@/features/elder/server-consents';
+import { useServer11 } from '@/hooks/use-server-11';
 import { askExactAlarms, exactAlarmsAllowed, notificationPermission, type PermissionState } from '@/infrastructure/notifications';
 import { db, useDb } from '@/infrastructure/local/db';
+import { AlarmSettings, PhoneGuide } from '@/features/alarm/alarm-settings';
 import { strings } from '@/i18n';
 import { beat, elderAnswers } from '@/state/care';
 import { useSession } from '@/state/session';
@@ -36,6 +39,7 @@ export default function ElderPermissionsScreen() {
   const caregiver = user?.role === 'elder' ? '' : (user?.name.split(' ')[0] ?? '');
   const [permission, setPermission] = useState<PermissionState>('undetermined');
   const [busy, setBusy] = useState(false);
+  const server11 = useServer11() && user?.role === 'elder'; // solo él, desde su cuenta
   const [exact, setExact] = useState(true);
   const [camera, requestCamera] = useCameraPermissions();
   const cameraBefore = useRef<boolean | null>(null);
@@ -103,7 +107,11 @@ export default function ElderPermissionsScreen() {
             </View>
           ) : null}
         </Card>
-        {FEATURES.location ? <Card style={styles.card}>
+        <AlarmSettings />
+        <PhoneGuide />
+        {FEATURES.location && server11 ? <ServerConsent type="LOCATION" /> : null}
+        {server11 && FEATURES.level2Review ? <ServerConsent type="AI" /> : null}
+        {FEATURES.location && !FEATURES.serverData ? <Card style={styles.card}>
           <View style={styles.head}>
             <IconTile icon="location" domain="activity" />
             <View style={styles.flex}>

@@ -3,7 +3,8 @@
  *
  * - **Registro:** el celular del cuidador se registra (`PUT /devices/{id}`) al iniciar sesión y al abrir la app, si ya dio permiso
  *   de avisos; sin eso no le llega ninguna alerta. El del adulto mayor lo registra `src/reminders` (un solo celular activo).
- * - **Tocar un aviso** abre la pantalla correcta: `ALERT` y `HELP` → Alertas de esa persona; `REMINDER` → Inicio del adulto mayor.
+ * - **Tocar un aviso** abre la pantalla correcta: `ALERT` y `HELP` → Alertas de esa persona; `REMINDER` → Inicio del adulto mayor;
+ *   `APPOINTMENT` → Citas.
  * - **Con la app abierta** el aviso se muestra igual (`setNotificationHandler`) y se relee del servidor: el texto del push es
  *   genérico y el detalle se pide con sesión (regla 9 del contrato). Un `noticeId` repetido no se muestra dos veces.
  * - **En segundo plano o cerrada** lo muestra el sistema; al tocarlo, `useLastNotificationResponse` lo entrega al abrir.
@@ -26,7 +27,8 @@ export function pushTarget(data: unknown, role: Role): { href: Href; elderId: st
   const { type, elderId } = data as Record<string, unknown>;
   const id = typeof elderId === 'string' && elderId ? elderId : null;
   if ((type === 'ALERT' || type === 'HELP') && role === 'caregiver') return { href: '/alerts' as Href, elderId: id };
-  if (type === 'REMINDER' && role === 'elder') return { href: '/elder' as Href, elderId: null };
+  if (type === 'APPOINTMENT') return role === 'elder' ? { href: '/elder' as Href, elderId: null } : role === 'caregiver' ? { href: '/routine?seg=appointments' as Href, elderId: id } : null;
+  if ((type === 'REMINDER' || type === 'LOCATION_REQUEST') && role === 'elder') return { href: '/elder' as Href, elderId: null };
   return null;
 }
 

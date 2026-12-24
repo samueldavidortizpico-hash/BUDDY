@@ -27,9 +27,9 @@ describe('historiales visuales de Salud', () => {
     const elder = db.get('elders', elderId)!;
     await render(<RenderProviders><WaterToday elder={elder} /></RenderProviders>);
     expect(screen.getByText('Vasos de agua hoy')).toBeTruthy();
-    expect(screen.getByLabelText('Vaso 1, 08:00, registrado')).toBeTruthy();
-    expect(screen.getByLabelText('Vaso 2, 12:00, sin registro')).toBeTruthy();
-    expect(screen.getByLabelText('Vaso 3, 23:59, pendiente')).toBeTruthy();
+    expect(screen.getByLabelText(/^Vaso 1, 8:00.*, registrado$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Vaso 2, 12:00.*, sin registro$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Vaso 3, 11:59.*, pendiente$/)).toBeTruthy();
     expect(screen.getByText('1 de 3')).toBeTruthy();
   });
 

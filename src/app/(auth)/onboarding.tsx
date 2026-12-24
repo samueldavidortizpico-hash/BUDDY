@@ -1,14 +1,14 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Extrapolation, interpolate, runOnJS, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import Animated, { Extrapolation, interpolate, runOnJS, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Illustration, SlideBackgrounds } from '@/features/onboarding/hero';
 import { strings } from '@/i18n';
-import { motion, radius, spacing } from '@/theme';
+import { radius, spacing } from '@/theme';
 import { makeStyles, useAppearanceStore, useTextScaleFactor, useTheme } from '@/theme/provider';
 
 const S = strings.onboarding;
@@ -88,7 +88,7 @@ export default function Onboarding() {
       <SlideBackgrounds x={x} width={width} />
 
       <View style={[s.top, { paddingTop: insets.top, width: content }]}>
-        <View style={s.progress} accessible accessibilityLabel={S.progress(i + 1, n)}>
+        <View style={s.progress} accessible accessibilityLabel={`Paso ${S.progress(i + 1, n)}`}>
           <Dots x={x} width={width} count={n} />
           <AppText variant="secondaryStrong" color={t.c.muted} maxScale={1.4}>
             {S.progress(i + 1, n)}
@@ -180,7 +180,7 @@ function Dot({ index, x, width }: { index: number; x: SharedValue<number>; width
   const t = useTheme();
   const style = useAnimatedStyle(() => {
     const near = interpolate(Math.abs(x.get() / Math.max(1, width) - index), [0, 1], [1, 0], Extrapolation.CLAMP);
-    return { opacity: 0.35 + 0.65 * near, transform: [{ scaleX: withSpring(1 + near * 1.6, motion.spring) }] };
+    return { opacity: 0.35 + 0.65 * near, transform: [{ scaleX: 1 + near * 1.6 }] };
   });
   return <Animated.View style={[styles.dot, { backgroundColor: t.hc ? t.c.text : t.dark ? '#2BC4B4' : '#139AA0' }, style]} />;
 }

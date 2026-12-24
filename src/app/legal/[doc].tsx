@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/app-text';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { FEATURES } from '@/config/features';
 import { strings } from '@/i18n';
 import { spacing } from '@/theme';
 
@@ -11,7 +12,7 @@ import { spacing } from '@/theme';
 export default function Legal() {
   const router = useRouter();
   const { doc } = useLocalSearchParams<{ doc: string }>();
-  const content = doc === 'privacy' ? strings.legal.privacy : doc === 'sources' ? strings.legal.sources : strings.legal.terms;
+  const content = doc === 'privacy' ? (FEATURES.serverData ? strings.legal.privacyServer : strings.legal.privacy) : doc === 'sources' ? strings.legal.sources : strings.legal.terms;
   return (
     <ScreenContainer header={<ScreenHeader title={content.title} onClose={() => router.back()} />}>
       <View style={styles.body}>

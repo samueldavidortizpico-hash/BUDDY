@@ -3,7 +3,7 @@
  * escribe precios ni promesas: solo nombres de funciones. Lo de seguridad (recordatorios, confirmar, ayuda y aviso de toma
  * sin confirmar) siempre está incluido y nunca se ofrece como plan.
  *
- * Cambiar de plan queda detrás de `FEATURES.checkout` hasta elegir el proveedor de pagos.
+ * Los precios (`plan-catalog.tsx`) quedan detrás de `FEATURES.checkout` hasta elegir el proveedor de pagos.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -18,6 +18,8 @@ import { ScreenHeader } from '@/components/screen-header';
 import { ErrorState, Skeleton } from '@/components/states';
 import { FEATURES } from '@/config/features';
 import { useActiveElder, useElders } from '@/state/data';
+
+import { PlanCatalog } from './plan-catalog';
 import { spacing } from '@/theme';
 import { useTheme } from '@/theme/provider';
 
@@ -50,6 +52,7 @@ export function ServerPlans() {
   const [ent, setEnt] = useState<(Entitlements & { current: boolean }) | null>(null);
   const [links, setLinks] = useState<ElderLink[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => {
     setFailed(false);
@@ -142,8 +145,12 @@ export function ServerPlans() {
           <AppText variant="secondary" color={t.c.muted}>
             Lo que incluye cada plan lo decide BUDDY en su servidor; aquí ves siempre lo vigente para tu cuenta.
           </AppText>
-          {/* ponytail: sin proveedor de pagos no hay a dónde llevar; al elegirlo, este botón abre su compra. */}
-          {FEATURES.checkout ? <Button label="Cambiar de plan" disabled onPress={() => undefined} /> : (
+          {FEATURES.checkout ? (
+            <>
+              <Button label={open ? 'Ocultar beneficios y precios' : 'Ver beneficios y precios'} variant={open ? 'ghost' : undefined} onPress={() => setOpen((v) => !v)} />
+              {open ? <PlanCatalog ent={ent} planName={(p) => PLAN_NAME[p]} featureName={(k) => FEATURE_NAME[k] ?? k} /> : null}
+            </>
+          ) : (
             <AppText variant="secondary" color={t.c.muted}>
               Por ahora no se puede cambiar de plan desde la app.
             </AppText>

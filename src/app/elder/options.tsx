@@ -47,7 +47,7 @@ export default function ElderOptions() {
       <View style={s.stack}>
         <View style={[s.group, t.hairline]}>
           <OptionRow icon="bell" domain="followUp" label={O.permissions} hint={O.permissionsHint} onPress={() => router.push('/elder/permissions' as Href)} />
-          <OptionRow icon="lock" domain="petrol" label={strings.adminAccess.enterAdmin} hint={O.adminHint} onPress={() => router.push('/elder/unlock' as Href)} divider />
+          <OptionRow icon="lock" domain="petrol" label={strings.adminAccess.enterAdmin} hint={FEATURES.serverData ? 'Cierra esta sesión y entra con el correo del cuidador' : O.adminHint} onPress={() => router.push('/elder/unlock' as Href)} divider />
         </View>
 
         <View style={[s.section, t.hairline]}>

@@ -12,6 +12,7 @@ import { IconTile } from '@/components/icon-tile';
 import { PressableScale } from '@/components/pressable-scale';
 import { ScreenContainer } from '@/components/screen-container';
 import { EmptyState } from '@/components/states';
+import { FEATURES } from '@/config/features';
 import { doseText, scheduleTimes } from '@/domain/schedule';
 import { formatPhone } from '@/domain/validation';
 import { strings } from '@/i18n';
@@ -152,6 +153,11 @@ export default function Routine() {
       {/* "+ Agregar" con palabra: un "+" solo no dice qué hace. Secundario: no pesa más que la lista. */}
       <Button label={seg === 'meds' ? R.addMed : R.add} icon="plus" variant="solid" tone={SEG_TONE[seg]} haptic="light" onPress={fab} style={s.add} />
 
+      <Button label={strings.month.open} icon="calendar" variant="ghost" onPress={() => router.push('/month' as Href)} style={s.more} />
+      {seg === 'meds' && FEATURES.serverData && (FEATURES.level2Review || elder.remote?.ai?.available) ? (
+        <Button label={strings.interactions.open} icon="shield" variant="ghost" onPress={() => router.push('/interactions' as Href)} />
+      ) : null}
+
       <BottomSheet visible={addSheet} onClose={() => setAddSheet(false)} title={R.addHow}>
         <Button label={R.manual} icon="pencil" variant="tonal" tone="coral" size="elder" onPress={() => { setAddSheet(false); router.push({ pathname: '/medication/new', params: { mode: 'manual' } }); }} />
         <Button label={R.scan} icon="camera" variant="tonal" tone="coral" size="elder" onPress={() => { setAddSheet(false); router.push('/medication/scan'); }} />
@@ -209,7 +215,7 @@ function Row({ ids, domain, icon, title, detail, times = [], onPress }: { ids: s
 /** Entrada animada (deslizar y aparecer) solo para lo recién agregado; solo transform y opacidad. */
 function RecentFrame({ recent, children }: { recent: boolean; children: React.ReactNode }) {
   const reduce = useReducedMotion();
-  return recent && !reduce ? <Animated.View entering={FadeInRight.springify().damping(20)}>{children}</Animated.View> : <>{children}</>;
+  return recent && !reduce ? <Animated.View entering={FadeInRight.duration(motion.change)}>{children}</Animated.View> : <>{children}</>;
 }
 
 const useStyles = makeStyles((t) =>
@@ -237,5 +243,6 @@ const useStyles = makeStyles((t) =>
     newBadge: { paddingHorizontal: spacing.xs, paddingVertical: 2, borderRadius: radius.pill },
     // En el flujo, al final del contenido: con la barra flotante (V2.4) un botón absoluto quedaba sobre la barra.
     add: { marginTop: spacing.lg },
+    more: { marginTop: spacing.sm },
   }),
 );

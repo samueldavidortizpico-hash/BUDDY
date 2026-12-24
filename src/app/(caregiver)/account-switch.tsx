@@ -7,12 +7,20 @@ import { Button } from '@/components/button';
 import { Field } from '@/components/forms';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { FEATURES } from '@/config/features';
+import { ServerSwitch } from '@/features/account/server-switch';
 import { AuthError } from '@/domain/auth';
 import { useActiveElder } from '@/state/data';
 import { sessionActions } from '@/state/session';
 import { spacing } from '@/theme';
 
 export default function AccountSwitch() {
+  const elder = useActiveElder();
+  if (!FEATURES.serverData) return <LocalSwitch />;
+  return <ScreenContainer header={<ScreenHeader title="Cambiar de cuenta" fallback="/preview" />}><ServerSwitch to="elder" name={elder?.firstName} /></ScreenContainer>;
+}
+
+function LocalSwitch() {
   const elder = useActiveElder();
   const router = useRouter();
   const [password, setPassword] = useState('');
