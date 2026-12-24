@@ -19,7 +19,7 @@ import { successHaptic } from '@/utils/haptics';
 
 const C = strings.scan;
 
-/** La mayor hasta 1920 px: se lee bien y cabe en el 1 MB que admite el servidor. Sin ninguna así, la que use el celular. */
+/** La mayor hasta 1920 px: se lee bien y no ocupa de más (al subirla, `sync/photos.ts` la deja en 1 MB). Sin ninguna así, la que use el celular. */
 export function photoSize(sizes: string[]): string | undefined {
   const side = (v: string) => Math.max(...v.split('x').map(Number));
   return sizes.filter((v) => /^\d+x\d+$/.test(v) && side(v) >= 1024 && side(v) <= 1920).sort((a, b) => side(b) - side(a))[0];

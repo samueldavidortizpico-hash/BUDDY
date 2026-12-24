@@ -511,7 +511,7 @@ export const esCO = {
     photoWhyServer: (n: string) => `Por ahora la foto y la descripción se quedan en este celular: todavía no llegan al de ${n || 'tu persona'}.`,
     photoSends: (n: string) => `La foto se guarda en BUDDY y llega al celular de ${n || 'tu persona'}. La descripción se queda en este celular.`,
     photoNotYet: 'La foto está solo en este celular: el servidor de BUDDY todavía no guarda fotos.',
-    photoNotSent: 'La foto está solo en este celular. Puede faltar enviarla o pesar más de 1 MB: toca Editar y toma otra con la cámara de BUDDY, o guarda de nuevo.',
+    photoNotSent: 'La foto está solo en este celular. Falta enviarla: revisa la conexión, toca Editar y guarda de nuevo.',
     retake: 'Tomar otra foto',
     scanNote: 'La lectura automática del envase aún no está disponible: completa los datos mirando la foto.',
     name: 'Nombre comercial',

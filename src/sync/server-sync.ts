@@ -75,7 +75,7 @@ export interface SyncApi {
   saveAppointment(elderId: string, apptId: string, input: AppointmentInput): Promise<ServerAppointment>;
   deleteAppointment(elderId: string, apptId: string): Promise<void>;
   saveCheckin(date: string, answers: CheckinAnswers): Promise<Checkin>;
-  /** 1.1.0. `null` quita la foto. `false`: no se puede enviar (pesa más de 1 MB). */
+  /** 1.1.0. `null` quita la foto. `false`: no se puede enviar (el archivo ya no está o no se pudo reducir). */
   uploadPhoto?(elderId: string, medId: string, uri: string | null): Promise<boolean>;
   downloadPhoto?(elderId: string, medId: string): Promise<string | null>;
 }
