@@ -88,7 +88,7 @@ function describeRaw(a: AssistantAction): string {
       return `Agregar ${a.name || 'medicamento'}${a.strength ? ` ${a.strength}` : ''}: ${dose}, ${when}, ${describeDays(a.days).toLowerCase()}.`;
     }
     case 'update_medication':
-      return `Cambiar ${a.match || 'el medicamento'}${a.times ? ` a las ${a.times.map(formatClock).join(', ')}` : ''}${a.doseAmount ? ` (dosis ${a.doseAmount})` : ''}.`;
+      return `Cambiar ${a.match || 'el medicamento'}${a.times ? ` a las ${a.times.map(formatClock).join(', ')}` : ''}.`;
     case 'remove_medication':
       return `Quitar ${a.match || 'el medicamento'} de la rutina.`;
     case 'update_stock':
@@ -166,8 +166,8 @@ function run(a: AssistantAction): ExecResult {
     case 'update_medication': {
       const med = findMed(a.match);
       if (!med) return { ok: false, summary: `No encontré "${a.match}" en sus medicamentos.` };
-      const before = { schedule: med.schedule, doseAmount: med.doseAmount };
-      medicationActions.update(med.id, { ...(a.times ? { schedule: { kind: 'times', times: a.times, days: med.schedule.days } } : {}), ...(a.doseAmount ? { doseAmount: a.doseAmount } : {}) });
+      const before = { schedule: med.schedule };
+      if (a.times) medicationActions.update(med.id, { schedule: { kind: 'times', times: a.times, days: med.schedule.days } });
       return { ok: true, summary: doneText({ ...a, match: med.name }), undo: () => medicationActions.update(med.id, before), refs: [{ coll: 'medications', id: med.id }], segment: 'meds' };
     }
     case 'remove_medication': {
@@ -305,6 +305,10 @@ export const draftActions = {
     lastUndo = results.map((r) => r.undo).filter(Boolean) as (() => void)[];
     draftActions.save(null);
     return results;
+  },
+  /** Lo que se confirmó fuera de la tarjeta (preguntas programadas) también se puede deshacer. */
+  setUndo(undo: () => void) {
+    lastUndo = [undo];
   },
   undoLast(): boolean {
     if (!lastUndo.length) return false;

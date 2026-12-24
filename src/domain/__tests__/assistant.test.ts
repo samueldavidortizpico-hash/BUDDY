@@ -103,6 +103,29 @@ describe('medicamentos', () => {
     expect(a.times).toEqual(['07:00']);
   });
 
+  it.each(['cámbiale la dosis de losartán a 2', 'súbele la dosis al losartán', 'cambia el losartán a 2 pastillas', 'bájale los mg', 'dale dos en vez de una'])('nunca cambia una dosis: "%s"', (text) => {
+    const r = run(text);
+    expect(r.actions).toEqual([]);
+    expect(r.reply).toMatch(/No cambio dosis/);
+  });
+
+  it.each([
+    ['¿cómo cambio la alarma?', /Alarma y permisos/],
+    ['¿cómo agrego un medicamento?', /Agregar medicamento/],
+    ['¿dónde veo el plan?', /Ajustes, Plan/],
+    ['¿cómo invito a mi hermana?', /código/],
+    ['¿cómo cambio la dosis?', /solo en la ficha/],
+  ] as const)('explica cómo usar la app: "%s"', (text, answer) => {
+    const r = run(text);
+    expect(r.actions).toEqual([]);
+    expect(r.reply).toMatch(answer);
+  });
+
+  it('"¿cómo se siente?" y "¿dónde está?" siguen siendo preguntas sobre la persona', () => {
+    expect(first('¿cómo se siente hoy?').type).toBe('query_summary');
+    expect(first('¿dónde está mi mamá?').type).toBe('query_summary');
+  });
+
   it('"quítale la vitamina D" → eliminación (se confirma en la propuesta)', () => {
     expect(as(first('quítale la vitamina D'), 'remove_medication').match).toBe('Vitamina D');
   });

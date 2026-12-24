@@ -25,7 +25,7 @@ import { SUGGESTIONS, answerQuery, context, conversation, draftActions, interpre
 import { useActiveElder, useUserId } from '@/state/data';
 import { computeFeed } from '@/state/feed';
 import { successHaptic } from '@/utils/haptics';
-import { automationActions } from '@/state/automations';
+import { automationActions, automationQuestion } from '@/state/automations';
 
 const B = strings.buddy;
 const A = strings.buddy.auto;
@@ -109,6 +109,8 @@ export function useBuddyChat(h: ChatHandlers) {
   /** Lo siguiente que se escriba es el nombre del medicamento a consultar. */
   const awaitingMed = useRef(false);
   const awaitingAutomation = useRef<{ kind: AutomationKind; time?: string } | null>(null);
+  /** Cambio propuesto que espera "Sí, hazlo". Nada se guarda antes. */
+  const proposed = useRef<(() => { text: string; undo?: () => void; next?: () => void } | null) | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
@@ -123,6 +125,14 @@ export function useBuddyChat(h: ChatHandlers) {
       later(() => setMood('idle'), 1400);
     }, replyDelay(msg));
   }, []);
+
+  const propose = useCallback(
+    (question: string, run: NonNullable<typeof proposed.current>) => {
+      proposed.current = run;
+      reply(question, { quickReplies: [A.yes, A.no] });
+    },
+    [reply],
+  );
 
   const showMenu = useCallback((text: string, quickReplies: string[] = []) => reply(text, { proposal: JSON.stringify({ kind: MENU }), proposalState: null, quickReplies }), [reply]);
 
@@ -237,6 +247,24 @@ export function useBuddyChat(h: ChatHandlers) {
       if (!msg) return;
       // 1. Si la tarjeta está preguntando un dato, lo escrito es la respuesta (sin burbuja).
       if (draftActions.get()?.asking) return answer(msg);
+      if (proposed.current) {
+        const run = proposed.current;
+        proposed.current = null;
+        const said = normalizeText(msg);
+        if (said === normalizeText(A.no) || /^no\b/.test(said)) {
+          conversation.add('user', msg);
+          return reply(B.discarded);
+        }
+        if (said === normalizeText(A.yes) || /^(si|dale|listo|ok|hazlo|confirmo)\b/.test(said)) {
+          conversation.add('user', msg);
+          const done = run();
+          if (!done) return reply(A.saveError);
+          if (done.undo) draftActions.setUndo(done.undo);
+          reply(done.text, done.undo ? { proposal: JSON.stringify({ kind: DONE, segment: 'activities' }), proposalState: 'confirmed' } : {});
+          return done.next?.();
+        }
+        // Escribió otra cosa: la propuesta se olvida sin guardar nada y se atiende lo nuevo.
+      }
       if (awaitingAutomation.current) {
         const pending = awaitingAutomation.current;
         const chosen = context().medicationNames.find((name) => normalizeText(name) === normalizeText(msg));
@@ -245,29 +273,45 @@ export function useBuddyChat(h: ChatHandlers) {
         if (pending.kind === 'medication_alert' && !med) return reply(A.pickMedAgain, { quickReplies: context().medicationNames.slice(0, 4) });
         if (!time) return reply(A.pickTime, { quickReplies: ['7:00 a. m.', '8:00 a. m.', '8:00 p. m.'] });
         awaitingAutomation.current = null;
-        const created = automationActions.create(pending.kind, time, med?.id);
-        return reply(created ? A.created(A.item(created.title, formatClock(created.time))) : A.saveError);
+        conversation.add('user', msg);
+        return propose(A.askCreate(A.item(automationQuestion(pending.kind, med?.name), formatClock(time))), () => {
+          const created = automationActions.create(pending.kind, time, med?.id);
+          return created && { text: A.created(A.item(created.title, formatClock(created.time))), undo: () => automationActions.remove(created.id) };
+        });
       }
       conversation.add('user', msg);
       const automation = interpretAutomationCommand(msg);
       if (automation) {
+        const find = (kind: AutomationKind) => automationActions.list().find((r) => r.automation?.kind === kind);
         if (automation.type === 'list') {
           const rows = automationActions.list();
           return reply(rows.length ? A.list(rows.map((r) => A.row(r.title, formatClock(r.time), !!r.automation?.enabled))) : A.none);
         }
         if (automation.type === 'pause' || automation.type === 'resume') {
-          const updated = automationActions.setEnabled(automation.kind, automation.type === 'resume');
-          return reply(updated ? (automation.type === 'pause' ? A.paused(updated.title) : A.resumed(updated.title)) : A.notFound);
+          const item = find(automation.kind);
+          if (!item) return reply(A.notFound);
+          const on = automation.type === 'resume';
+          return propose(on ? A.askResume(item.title) : A.askPause(item.title), () => {
+            const updated = automationActions.setEnabled(automation.kind, on, item.id);
+            return updated ? { text: on ? A.resumed(updated.title) : A.paused(updated.title), undo: () => void automationActions.setEnabled(automation.kind, !on, item.id) } : null;
+          });
         }
         if (automation.type === 'set_time') {
-          const updated = automationActions.setTime(automation.kind, automation.time);
-          return reply(updated ? A.moved(updated.title, formatClock(updated.time)) : A.notFound);
+          const item = find(automation.kind);
+          if (!item) return reply(A.notFound);
+          const before = item.time;
+          return propose(A.askMove(item.title, formatClock(automation.time)), () => {
+            const updated = automationActions.setTime(automation.kind, automation.time, item.id);
+            return updated ? { text: A.moved(updated.title, formatClock(updated.time)), undo: () => void automationActions.setTime(automation.kind, before, item.id) } : null;
+          });
         }
         if (automation.type === 'delete') {
-          const item = automationActions.list().find((r) => r.automation?.kind === automation.kind);
+          const item = find(automation.kind);
           if (!item) return reply(A.notFound);
-          automationActions.remove(item.id);
-          return reply(A.removed(item.title));
+          return propose(A.askRemove(item.title), () => {
+            automationActions.remove(item.id);
+            return { text: A.removed(item.title), undo: () => void automationActions.create(automation.kind, item.time, item.automation?.medicationId, item.days) };
+          });
         }
         const missing = automation.items.find((item) => {
           const med = item.medication && elder && userId ? db.list('medications', userId, elder.id).find((m) => normalizeText(m.name).includes(normalizeText(item.medication!))) : undefined;
@@ -278,18 +322,19 @@ export function useBuddyChat(h: ChatHandlers) {
           const isMed = missing.kind === 'medication_alert';
           return reply(isMed ? A.pickMed : A.pickTime, { quickReplies: isMed ? context().medicationNames.slice(0, 4) : ['7:00 a. m.', '8:00 a. m.', '8:00 p. m.'] });
         }
-        const made = automation.items.map((item) => {
+        const plan = automation.items.map((item) => {
           const med = item.medication && elder && userId ? db.list('medications', userId, elder.id).find((m) => normalizeText(m.name).includes(normalizeText(item.medication!))) : undefined;
           const time = item.time || (med?.schedule.kind === 'times' ? med.schedule.times[0] : med?.schedule.from) || '';
-          return automationActions.create(item.kind, time, med?.id, item.days);
-        }).filter((x): x is NonNullable<typeof x> => x !== null);
+          return { kind: item.kind, time, medId: med?.id, days: item.days, label: A.item(automationQuestion(item.kind, med?.name), formatClock(time)) };
+        });
         const medRequest = msg.split(/\by\s+(?:preg[uú]nt|avis|recuerd)/i)[0];
         const combined = interpret(medRequest).actions.filter((a) => a.type === 'add_medication');
-        if (combined.length) {
-          if (made.length) conversation.add('buddy', A.combined(made.map((r) => A.item(r.title, formatClock(r.time))).join(' y ')));
-          return startDraft(combined);
-        }
-        return reply(made.length ? A.created(made.map((r) => A.item(r.title, formatClock(r.time))).join(' y ')) : A.saveError);
+        const labels = plan.map((p) => p.label).join(' y ');
+        return propose(A.askCreate(labels), () => {
+          const made = plan.map((p) => automationActions.create(p.kind, p.time, p.medId, p.days)).filter((x): x is NonNullable<typeof x> => x !== null);
+          if (!made.length) return null;
+          return { text: combined.length ? A.combined(labels) : A.created(labels), undo: () => made.forEach((r) => automationActions.remove(r.id)), next: combined.length ? () => startDraft(combined) : undefined };
+        });
       }
       if (awaitingMed.current) {
         awaitingMed.current = false;
@@ -320,7 +365,7 @@ export function useBuddyChat(h: ChatHandlers) {
       if (!actions.length) return showMenu(B.notUnderstoodMenu, smartSuggestions(msg, context().medicationNames));
       startDraft(actions);
     },
-    [answer, medInfo, reply, showMenu, startDraft, h, elder, userId],
+    [answer, medInfo, propose, reply, showMenu, startDraft, h, elder, userId],
   );
 
   /** Una de las 8 acciones del menú. */
