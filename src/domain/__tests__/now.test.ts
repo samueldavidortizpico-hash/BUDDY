@@ -63,7 +63,7 @@ describe('elderNow', () => {
 
   it('agua: pide un vaso si no tomó ninguno desde la última hora programada', () => {
     const water = { ...meta, id: 'w', glasses: 8, times: ['08:00', '09:30', '11:00'] };
-    expect(elderNow(base({ water, glassesToday: 1, lastGlassAt: at(8, 15).toISOString() })).now).toEqual({ kind: 'water', glasses: 1, goal: 8 });
+    expect(elderNow(base({ water, glassesToday: 1, lastGlassAt: at(8, 15).toISOString() })).now).toEqual({ kind: 'water', glasses: 1, goal: 8, time: '09:30' });
     expect(elderNow(base({ water, glassesToday: 2, lastGlassAt: at(9, 40).toISOString() })).now.kind).toBe('done');
   });
 

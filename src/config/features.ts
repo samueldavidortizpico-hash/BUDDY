@@ -9,10 +9,11 @@ import { BACKEND_CONFIG } from './env';
  *   EXPO_PUBLIC_LEVEL2_REVIEW=on (buddy-medical-safety: "feature flag desactivado por defecto"). Interacciones y
  *   contraindicaciones por condición (nivel 3) no existen hasta la Fase 7.
  * - `foodAnalysis`: evaluador de etiquetas nutricionales (nutrición, Futuro).
- * - `watch`: reloj y datos de salud del reloj (Futuro).
- * - `location`: pestaña Ubicación, permiso del teléfono y registro de posiciones. APAGADA en la V1 (decisión 2026-12-15). Para
- *   encenderla hay que cambiar también `app.json`, que hoy bloquea el permiso en Android y quita sus textos en iPhone
- *   (`src/__tests__/integration/sin-ubicacion.test.tsx` falla si vuelve a un build), y la política de privacidad.
+ * - `watch`: reloj y datos de salud del reloj (Futuro). Encendida solo en `pruebas`: la pantalla dice que aún no se conecta.
+ * - `location`: pestaña Ubicación, permiso del teléfono y registro de posiciones. APAGADA en la V1 (decisión 2026-12-15)
+ *   y encendida en `pruebas` (Samuel, 2026-12-23). `app.json` bloquea el permiso en Android y quita sus textos en iPhone;
+ *   `app.config.js` los devuelve solo en `pruebas` (`src/__tests__/integration/sin-ubicacion.test.tsx` vigila las dos cosas).
+ *   Para la tienda falta además la política de privacidad.
  * - `encryptedStorage` (V4 Fase 3): base local cifrada con AES-GCM y la clave en el SecureStore
  *   (docs/ALMACENAMIENTO_SEGURO.md). Encendida en desarrollo y en producción (auditoría 2026-12-11, S1: los datos de
  *   salud no pueden quedar en claro); apagada solo en Jest. La migración desde la base en claro es automática y sin
@@ -23,7 +24,7 @@ import { BACKEND_CONFIG } from './env';
  * - `paidPlans`: planes a la vista. ENCENDIDA con servidor (producción, 2026-12-19): "Tu plan" lee `GET /me/entitlements`
  *   (plan, topes y funciones) y la app no escribe precios. Sin servidor sigue apagada: no hay de dónde leer el plan, y la
  *   pantalla vieja tiene precios escritos a mano. Lo de seguridad nunca depende del plan.
- * - `checkout`: botón para pagar o cambiar de plan. APAGADO hasta elegir el proveedor de pagos.
+ * - `checkout`: precios, mensual o anual y "Pagar" (siempre desactivado: no hay proveedor de pagos). Solo en `pruebas`.
  * - `help`: botón "Pedir ayuda" del adulto mayor (`POST /me/help`). APAGADO en preview y producción hasta probar el aviso push
  *   real en celulares: un botón que no avisa a nadie sería peor que no tenerlo. Solo en desarrollo, con
  *   EXPO_PUBLIC_FEATURE_HELP=1 (`.env.development`; en dev el envío es simulado y la app lo dice). En otro build no tiene efecto
@@ -36,16 +37,22 @@ import { BACKEND_CONFIG } from './env';
  *   envíos (`src/sync`). Las tomas las genera el servidor, no el celular. Apagada (`local`): todo vive en este teléfono.
  * Zonas seguras e IA conversacional real no tienen código todavía.
  */
+/**
+ * APK interno `pruebas`, contra dev: muestra la app completa (Samuel, 2026-12-23). No hay forma de que llegue a la tienda:
+ * scripts/check-eas-env.js exige que `EXPO_PUBLIC_BUILD_PROFILE` sea "preview" o "production" en esos perfiles.
+ */
+const PRUEBAS = process.env.EXPO_PUBLIC_BUILD_PROFILE === 'pruebas';
+
 export const FEATURES = {
   serverData: BACKEND_CONFIG.backend === 'aws',
-  level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on',
+  level2Review: process.env.EXPO_PUBLIC_LEVEL2_REVIEW === 'on' || PRUEBAS,
   foodAnalysis: false,
-  watch: false,
-  location: false,
+  watch: PRUEBAS,
+  location: PRUEBAS,
   paidPlans: BACKEND_CONFIG.backend === 'aws',
-  checkout: false,
+  checkout: PRUEBAS,
   // También en el APK `pruebas` (contra dev, envío simulado); scripts/check-eas-env.js no deja la variable llegar a preview ni a producción.
-  help: process.env.EXPO_PUBLIC_FEATURE_HELP === '1' && (__DEV__ || process.env.EXPO_PUBLIC_BUILD_PROFILE === 'pruebas'),
+  help: process.env.EXPO_PUBLIC_FEATURE_HELP === '1' && (__DEV__ || PRUEBAS),
   displacedDevice: true,
   encryptedStorage: encryptsStorage({ dev: __DEV__, test: process.env.NODE_ENV === 'test', plainDevDb: process.env.EXPO_PUBLIC_PLAIN_DEV_DB }),
   devTools: __DEV__ || process.env.EXPO_PUBLIC_DEV_TOOLS === '1',

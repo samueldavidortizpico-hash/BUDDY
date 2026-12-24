@@ -3,8 +3,18 @@
  * (incluido en Expo Go; Apple Maps en iOS, Google Maps en Android). En web hay otra implementación
  * (location-map.web.tsx). Solo muestra ubicaciones reales que llegan por props: nunca un punto inventado.
  */
-import { StyleSheet } from 'react-native';
+import Constants from 'expo-constants';
+import { Platform, StyleSheet } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
+
+import { AppText } from './app-text';
+import { Card } from './card';
+
+/**
+ * En Android, Google Maps cierra la app si el build no lleva clave: sin ella no se dibuja el mapa. La pone `app.config.js`
+ * (docs/MAPAS.md). En iPhone, Apple Maps no necesita ninguna.
+ */
+export const mapsReady = () => Platform.OS !== 'android' || Constants.expoConfig?.extra?.googleMaps === true;
 
 export interface LocationMapProps {
   lat: number;
@@ -15,6 +25,13 @@ export interface LocationMapProps {
 }
 
 export function LocationMap({ lat, lng, accuracy, label, height = 280 }: LocationMapProps) {
+  if (!mapsReady())
+    return (
+      <Card variant="tint" tone="yellow" style={styles.missing}>
+        <AppText variant="bodyStrong">El mapa no está disponible en esta versión</AppText>
+        <AppText variant="secondary">Falta la clave de Google Maps. La ubicación sí es la real: ábrela con &quot;Cómo llegar&quot;.</AppText>
+      </Card>
+    );
   const delta = 0.01;
   return (
     <MapView
@@ -33,4 +50,4 @@ export function LocationMap({ lat, lng, accuracy, label, height = 280 }: Locatio
 /** Atribución del proveedor (los mapas nativos ya muestran su propio logotipo y avisos legales). */
 export const MAP_ATTRIBUTION = 'Mapa: Apple Maps (iOS) o Google Maps (Android)';
 
-const styles = StyleSheet.create({ map: { width: '100%', borderRadius: 20 } });
+const styles = StyleSheet.create({ map: { width: '100%', borderRadius: 20 }, missing: { gap: 4 } });

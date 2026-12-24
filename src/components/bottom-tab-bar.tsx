@@ -100,7 +100,7 @@ export function BottomTabBar({
     }
     x.set(withSpring(target, motion.spring));
     const jump = Math.min(3, Math.abs(selectedSlot - prev.get()));
-    if (jump) stretch.set(withSequence(withTiming(1 + jump * 0.28, { duration: 140 }), withSpring(1, motion.spring)));
+    if (jump) stretch.set(withSequence(withTiming(1 + jump * 0.12, { duration: 120 }), withTiming(1, { duration: motion.feedback })));
     prev.set(selectedSlot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.index, item, reduceMotion, caregiver]);
@@ -223,12 +223,12 @@ export function BottomTabBar({
 function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
-  const scale = useSharedValue(1);
+  const lift = useSharedValue(focused ? 1 : 0);
   useEffect(() => {
-    if (focused && !reduceMotion) scale.set(withSequence(withTiming(1.18, { duration: 120 }), withSpring(1, motion.spring)));
-  }, [focused, reduceMotion, scale]);
-  // El icono activo se eleva un poco y rebota al activarse.
-  const style = useAnimatedStyle(() => ({ transform: [{ translateY: focused ? -2 : 0 }, { scale: scale.get() }] }));
+    lift.set(reduceMotion ? (focused ? 1 : 0) : withTiming(focused ? 1 : 0, { duration: motion.feedback }));
+  }, [focused, reduceMotion, lift]);
+  // El icono activo se eleva un poco, sin rebote.
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: -2 * lift.get() }] }));
   return (
     <Animated.View style={[styles.iconWrap, style]}>
       <Icon name={name} color={focused ? (t.hc ? t.c.text : t.ink.mint) : t.c.muted} size={23} strokeWidth={focused ? 2.2 : 1.8} />

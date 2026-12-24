@@ -22,6 +22,14 @@ export function parseISODate(iso: string): Date | null {
   return toISODate(d) === iso ? d : null;
 }
 
+/** Años cumplidos en `on`. */
+export function ageOn(birth: ISODate, on: Date): number | null {
+  const b = parseISODate(birth);
+  if (!b) return null;
+  const before = on.getMonth() < b.getMonth() || (on.getMonth() === b.getMonth() && on.getDate() < b.getDate());
+  return on.getFullYear() - b.getFullYear() - (before ? 1 : 0);
+}
+
 export function addDays(iso: ISODate, days: number): ISODate {
   const d = parseISODate(iso) ?? new Date();
   d.setDate(d.getDate() + days);

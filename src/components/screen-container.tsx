@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { KeyboardAvoidingView, Platform, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,6 +32,8 @@ export interface ScreenContainerProps {
   background?: ReactNode;
   /** Desplazamiento vertical en el hilo de UI (el robot de las pantallas de cuenta se achica con él). */
   scrollY?: SharedValue<number>;
+  /** Para llevar a la persona a un campo (el primer error de un formulario). */
+  scrollRef?: Ref<ScrollViewInstance>;
 }
 
 /** Contenedor de pantalla: fondo del tema (con degradado opcional), safe areas, scroll y teclado. */
@@ -47,6 +49,7 @@ export function ScreenContainer({
   contentStyle,
   background,
   scrollY,
+  scrollRef,
 }: ScreenContainerProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -61,6 +64,7 @@ export function ScreenContainer({
 
   const body = scroll ? (
     <Animated.ScrollView
+      ref={scrollRef as never}
       onScroll={onScroll}
       scrollEventThrottle={16}
       style={styles.flex}

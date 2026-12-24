@@ -42,6 +42,24 @@ export function adherence(doses: DoseEvent[], days: ISODate[], now: Date): Adher
   return a;
 }
 
+/** Cuatro semanas completas hasta hoy, de la más vieja a la más nueva. `due`: tomas cuya hora ya pasó (las pospuestas no cuentan). */
+export function monthSummary(r: { doses: DoseEvent[]; water: WaterEntry[]; checkins: CheckinAnswer[] }, today: ISODate, now: Date) {
+  const days = lastDays(today, 28);
+  return [0, 7, 14, 21].map((i) => {
+    const week = days.slice(i, i + 7);
+    const a = adherence(r.doses, week, now);
+    return {
+      from: week[0],
+      to: week[6],
+      taken: a.taken,
+      due: a.total - a.pending - a.snoozed,
+      glasses: waterByDay(r.water, week).reduce((x, y) => x + y, 0),
+      mood: answersBy(r.checkins, week, 'mood'),
+      sleep: answersBy(r.checkins, week, 'sleep'),
+    };
+  });
+}
+
 /** Vasos por día (en el orden de `days`). */
 export function waterByDay(entries: WaterEntry[], days: ISODate[]): number[] {
   const count = new Map<ISODate, number>();
