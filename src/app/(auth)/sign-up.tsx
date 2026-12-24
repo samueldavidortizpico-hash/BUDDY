@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
 import { Checkbox, Field } from '@/components/forms';
 import { Icon } from '@/components/icon';
+import { PRIVACY_URL } from '@/config/env';
 import { AuthError } from '@/domain/auth';
 import { isAcceptablePassword, isValidEmail, isValidName, passwordStrength } from '@/domain/validation';
 import { AuthShell } from '@/features/auth/auth-shell';
@@ -33,6 +34,9 @@ export default function SignUp() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [recovery, setRecovery] = useState<string | null>(null);
+  /** Con servidor: la cuenta se creó y falta el código que llegó al correo. */
+  const [code, setCode] = useState<string | null>(null);
+  const [codeNote, setCodeNote] = useState('');
 
   const strength = passwordStrength(password);
   const clear = (k: keyof Errors) => errors[k] && setErrors((e) => ({ ...e, [k]: undefined }));
@@ -50,6 +54,7 @@ export default function SignUp() {
     try {
       await sessionActions.signUp({ name, email, password });
       successHaptic();
+      // Con servidor no hay código de recuperación: se recupera por correo.
       const code = await sessionActions.recoveryCode(password);
       setBusy(false);
       setDone(true);
@@ -58,11 +63,53 @@ export default function SignUp() {
       // Check de éxito breve y luego el código de recuperación (paso siguiente del registro).
       setTimeout(() => setRecovery(code), 600);
     } catch (e) {
-      warningHaptic();
       setBusy(false);
+      if (e instanceof AuthError && e.code === 'confirm_email') {
+        setCodeNote(e.message);
+        setCode('');
+        return;
+      }
+      warningHaptic();
       setErrors({ form: e instanceof AuthError ? e.message : A.errors.unknown });
     }
   };
+
+  const confirmCode = async () => {
+    if (!code?.trim()) return setErrors({ form: A.errors.required });
+    setErrors({});
+    setBusy(true);
+    try {
+      await sessionActions.confirmSignUp({ name, email, password, code });
+      successHaptic();
+      setPassword('');
+      setConfirm('');
+      router.replace('/setup');
+    } catch (e) {
+      warningHaptic();
+      setErrors({ form: e instanceof AuthError ? e.message : A.errors.unknown });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (code !== null) {
+    return (
+      <AuthShell tagline={A.tagline.caregiver}>
+        <Steps index={0} />
+        <AppText variant="h1" accessibilityRole="header">
+          {A.signUpCode.title}
+        </AppText>
+        <AppText variant="body" color={t.c.muted}>
+          {codeNote}
+        </AppText>
+        <Field label={A.signUpCode.label} value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"
+          icon="mail" returnKeyType="go" onSubmitEditing={confirmCode} error={errors.form} />
+        <Button label={A.signUpCode.confirm} loading={busy} onPress={confirmCode} />
+        <Button label={A.signUpCode.resend} variant="text" size="sm" disabled={busy}
+          onPress={() => void sessionActions.resendSignUpCode(email).then(() => setCodeNote(A.signUpCode.resent), (e: unknown) => setErrors({ form: e instanceof AuthError ? e.message : A.errors.unknown }))} />
+      </AuthShell>
+    );
+  }
 
   if (recovery) {
     return (
@@ -119,6 +166,14 @@ export default function SignUp() {
             style={{ color: t.hc ? t.c.text : t.ink.info, textDecorationLine: 'underline' }}
           >
             {A.termsLink}
+          </Text>
+          {` ${A.termsAnd} `}
+          <Text
+            accessibilityRole="link"
+            onPress={() => (PRIVACY_URL ? void Linking.openURL(PRIVACY_URL) : router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } }))}
+            style={{ color: t.hc ? t.c.text : t.ink.info, textDecorationLine: 'underline' }}
+          >
+            {A.privacyLink}
           </Text>
         </AppText>
       </Checkbox>

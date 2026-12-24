@@ -63,7 +63,14 @@ export function ProgressRing({ size = 64, stroke = 8, ratio, color, label }: { s
   );
 }
 
-/** Nivel de agua que sube con resorte y dos ondas desfasadas (solo transform). */
+/**
+ * Onda de periodo 100 y ancho 1200: la capa se desplaza hasta 200 (dos periodos exactos, sin costura) y siempre
+ * cubre al menos 1000 de ancho, así que no queda un hueco al final del ciclo en pantallas anchas.
+ */
+const WAVE_W = 1200;
+const WAVE = `M0 12 Q25 0 50 12${Array.from({ length: (WAVE_W - 50) / 50 }, (_, i) => ` T${100 + i * 50} 12`).join('')} V40 H0 Z`;
+
+/** Nivel de agua que sube sin rebote y dos ondas desfasadas (solo transform). */
 export function WaterFill({ ratio, height = 236 }: { ratio: number; height?: number }) {
   const t = useTheme();
   const reduce = useReducedMotion();
@@ -72,7 +79,7 @@ export function WaterFill({ ratio, height = 236 }: { ratio: number; height?: num
   const w2 = useSharedValue(0);
   useEffect(() => {
     const target = Math.max(0, Math.min(1, ratio));
-    level.set(reduce ? target : withTiming(target, { duration: 700, easing: Easing.out(Easing.back(1.4)) }));
+    level.set(reduce ? target : withTiming(target, { duration: 700, easing: Easing.out(Easing.cubic) }));
   }, [ratio, reduce, level]);
   useEffect(() => {
     if (reduce) return;
@@ -85,17 +92,16 @@ export function WaterFill({ ratio, height = 236 }: { ratio: number; height?: num
   const wave2 = useAnimatedStyle(() => ({ transform: [{ translateX: -200 * (1 - w2.value) }] }));
   if (t.hc) return null;
   const blue = t.dark ? 'rgba(124, 194, 255, 0.35)' : 'rgba(31, 111, 196, 0.22)';
-  const wave = 'M0 12 Q25 0 50 12 T100 12 T150 12 T200 12 T250 12 T300 12 T350 12 T400 12 V40 H0 Z';
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, body]}>
       <Animated.View style={[styles.wave, wave1]}>
-        <Svg width={400} height={40} viewBox="0 0 400 40">
-          <Path d={wave} fill={blue} />
+        <Svg width={WAVE_W} height={40} viewBox={`0 0 ${WAVE_W} 40`}>
+          <Path d={WAVE} fill={blue} />
         </Svg>
       </Animated.View>
       <Animated.View style={[styles.wave, { top: 6 }, wave2]}>
-        <Svg width={400} height={40} viewBox="0 0 400 40">
-          <Path d={wave} fill={blue} />
+        <Svg width={WAVE_W} height={40} viewBox={`0 0 ${WAVE_W} 40`}>
+          <Path d={WAVE} fill={blue} />
         </Svg>
       </Animated.View>
       <View style={[styles.waterBody, { backgroundColor: blue }]} />
@@ -206,7 +212,7 @@ const styles = StyleSheet.create({
   progressFill: { flex: 1, transformOrigin: 'left', overflow: 'hidden' },
   pulse: { alignItems: 'center', justifyContent: 'center' },
   barLabel: { alignSelf: 'stretch', flexShrink: 1 },
-  wave: { position: 'absolute', top: -14, left: 0, width: 400, height: 40 },
+  wave: { position: 'absolute', top: -14, left: 0, width: WAVE_W, height: 40 },
   waterBody: { position: 'absolute', top: 22, left: 0, right: 0, bottom: -10 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   barCol: { flex: 1, alignItems: 'center', gap: 4 },

@@ -377,7 +377,7 @@ function SendButton({ ready, onPress }: { ready: boolean; onPress: () => void })
   const reduce = useReducedMotion();
   const on = useSharedValue(ready ? 1 : 0);
   useEffect(() => {
-    on.set(reduce ? withTiming(ready ? 1 : 0, { duration: 120 }) : withSpring(ready ? 1 : 0, { damping: 13, stiffness: 320 }));
+    on.set(reduce ? withTiming(ready ? 1 : 0, { duration: 120 }) : withSpring(ready ? 1 : 0, { damping: 30, stiffness: 320, overshootClamping: true }));
   }, [ready, reduce, on]);
   const style = useAnimatedStyle(() => ({ opacity: 0.4 + 0.6 * on.get(), transform: [{ scale: 0.88 + 0.12 * on.get() }] }));
   return (

@@ -12,7 +12,7 @@ import type { Weekday } from '../types';
 import { formatPhone, normalizeText } from '../validation';
 
 import { applyAnswer } from './engine';
-import { clean, defaultTimes, parseDate, parseDays, parseDoseAmount, parsePhones, parseTimes, parseTimesPerDay } from './parse';
+import { clean, defaultTimes, parseDate, parseDays, parsePhones, parseTimes, parseTimesPerDay } from './parse';
 import type { AssistantAction, AssistantContext, FieldKey } from './types';
 
 export interface DraftField {
@@ -125,8 +125,7 @@ export function draftFields(a: AssistantAction): DraftField[] {
     case 'update_medication':
       return [
         { key: 'match', label: 'Medicamento', value: text(a.match), required: true },
-        { key: 'time', label: 'Hora nueva', value: a.times?.length ? a.times.map(clock).join(', ') : null, required: !a.doseAmount },
-        { key: 'doseAmount', label: 'Dosis nueva', value: num(a.doseAmount), required: false },
+        { key: 'time', label: 'Hora nueva', value: a.times?.length ? a.times.map(clock).join(', ') : null, required: true },
       ];
     case 'remove_medication':
       return [{ key: 'match', label: 'Medicamento', value: text(a.match), required: true }];
@@ -331,10 +330,6 @@ export function applyField(a: AssistantAction, field: FieldKey, answer: string):
       if (field === 'time') {
         const times = firstTime(answer);
         return times.length ? { ...a, times } : a;
-      }
-      if (field === 'doseAmount') {
-        const v = parseDoseAmount(answer.replace('½', 'media')) ?? (t.includes('½') ? 0.5 : n);
-        return Number.isFinite(v) && v > 0 ? { ...a, doseAmount: v } : a;
       }
       return a;
     case 'remove_medication':

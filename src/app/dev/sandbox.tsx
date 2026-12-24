@@ -289,7 +289,7 @@ function Consent({ run, busy }: { run: Run; busy: boolean }) {
           label="Aceptar [PRUEBA]"
           disabled={busy}
           onPress={async () => {
-            if (await run('grantConsent', async () => (await grantConsent('CARE_DATA', 'prueba-1')).status)) consent.reload();
+            if (await run('grantConsent', async () => (await grantConsent('CARE_DATA', { textVersion: 'prueba-1' })).status)) consent.reload();
           }}
         />
       ) : null}

@@ -74,7 +74,7 @@ export async function startSession() {
 }
 
 /**
- * "Empezar de nuevo" cuando se perdió la clave de la base. Primero se cierra la sesión: sin la base tampoco está el PIN de
+ * "Empezar de nuevo" cuando se perdió la clave de la base o el archivo está alterado. Primero se cierra la sesión: sin la base tampoco está el PIN de
  * la entrega, y quien tenga el teléfono no debe quedar dentro como administrador. Los avisos ya programados salían de la
  * base apartada: se apagan (la portada lo dice antes de confirmar).
  */
@@ -112,6 +112,23 @@ export const sessionActions = {
     const service = getAuthService();
     if (!service.regenerateRecoveryCode) throw new AuthError('not_configured', 'La recuperación por correo requiere backend.');
     return service.regenerateRecoveryCode(password);
+  },
+  /** Servidor: código del correo después de `signUp` (que lanza `confirm_email`). */
+  confirmSignUp: async (input: { name: string; email: string; password: string; code: string }) => {
+    const service = getAuthService();
+    if (!service.confirmSignUp) throw new AuthError('not_configured', 'Esta cuenta no necesita código.');
+    const user = await service.confirmSignUp(input);
+    setUser(user);
+    return user;
+  },
+  resendSignUpCode: (email: string) => getAuthService().resendSignUpCode?.(email) ?? Promise.resolve(),
+  /** Servidor: primer inicio del adulto mayor (después de `new_password`). */
+  completeNewPassword: async (password: string) => {
+    const service = getAuthService();
+    if (!service.completeNewPassword) throw new AuthError('not_configured', 'Esta cuenta no necesita una contraseña nueva.');
+    const user = await service.completeNewPassword(password);
+    setUser(user);
+    return user;
   },
   recoverWithCode: async (input: { email: string; code: string; next: string }) => {
     const service = getAuthService();

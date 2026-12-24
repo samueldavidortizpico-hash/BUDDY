@@ -1,7 +1,9 @@
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { randomUUID } from 'expo-crypto';
 import { Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -14,10 +16,14 @@ import { PressableScale } from '@/components/pressable-scale';
 import { type IconName } from '@/components/icon';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
+import { FEATURES } from '@/config/features';
+import { requestHelp, type HelpResult } from '@/api';
+import { TrustedContactConsent } from '@/features/care/server-circle';
+import { CareDataConsent, SyncNotice } from '@/features/sync/server-notices';
 import { planNotifications } from '@/domain/notifications';
 import { estimateStock } from '@/domain/stock';
 import { applyPlan } from '@/infrastructure/notifications';
-import { appointmentSeenKey, elderNow, reminderSeenKey, type ElderItem } from '@/domain/now';
+import { appointmentSeenKey, elderNow, reminderSeenKey, skipKey, type ElderItem } from '@/domain/now';
 import { directionsUrl } from '@/utils/maps';
 import { dayDoses, doseText, effectiveTime, escalationOf } from '@/domain/schedule';
 import { appointmentAddress, type Answer3 } from '@/domain/types';
@@ -94,6 +100,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const contacts = useRecords('contacts', scope);
   const seen = useDb((x) => x.drafts[userId]?.['elder.seen'] as string[] | undefined) ?? EMPTY_SEEN;
   const [help, setHelp] = useState(false);
+  /** Modo servidor: `sending`, lo que respondió `POST /me/help`, o `failed` (sin red). */
+  const [helpResult, setHelpResult] = useState<'sending' | 'failed' | HelpResult | null>(null);
   const thanksTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = toISODate(now);
   // R1: los avisos DATE son instantes absolutos; si cambia la zona horaria (un viaje) hay que reprogramarlos.
@@ -121,7 +129,8 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
     if (preview || !elder) return;
     const plan = planNotifications({
       now: new Date(),
-      meds,
+      // Con servidor, las tomas las avisa `@/reminders` con el instante exacto que da el servidor: aquí, solo lo demás.
+      meds: FEATURES.serverData ? [] : meds,
       water,
       meals,
       checkinTime: reminders.some((r) => r.automation?.enabled && ['mood', 'sleep', 'emotional'].includes(r.automation.kind)) ? null : elder.checkinTime,
@@ -131,7 +140,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       apptNoticeTime: elder.screen.apptNoticeTime,
       showMedName: elder.screen.showMedName,
       // Las tomas respondidas salen del plan: al reprogramar se cancelan sus avisos pendientes (aviso escalonado).
-      doses: doses.filter((d) => d.date >= today),
+      doses: FEATURES.serverData ? [] : doses.filter((d) => d.date >= today),
       escalation: elder.screen,
     });
     // Qué aceptó el sistema del celular (aviso "entregado al sistema", que no es "visto" ni "tomado"). Sin permiso o en
@@ -154,6 +163,7 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
     seenAlerts: seen,
     checkinTime: reminders.some((r) => r.automation?.enabled && ['mood', 'sleep', 'emotional'].includes(r.automation.kind)) ? null : (elder?.checkinTime ?? null),
     checkin: checkins.find((c) => c.date === today) ?? null,
+    serverCheckin: FEATURES.serverData,
     meals,
     mealLogs: mealLogs.filter((l) => l.date === today),
     activities,
@@ -189,6 +199,15 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
   const markSeen = (id: string) => {
     if (!preview) db.setDraft(userId, 'elder.seen', [...seen, id]);
   };
+  const unskip = (key: string) => {
+    if (!preview) db.setDraft(userId, 'elder.seen', seen.filter((x) => x !== key));
+  };
+  // Lo omitido hoy sigue a la vista, con su estado y la forma de volver a ello.
+  const skipped: { key: string; icon: IconName; domain: Domain; label: string; time: string }[] = [
+    ...meals.map((m) => ({ key: skipKey('meal', m.id, today), icon: 'food' as IconName, domain: 'food' as Domain, label: strings.setup.food.mealNames[m.kind], time: m.time })),
+    ...activities.map((a) => ({ key: skipKey('activity', a.id, today), icon: 'walk' as IconName, domain: 'activity' as Domain, label: a.title, time: a.time })),
+    ...(water?.times ?? []).map((time) => ({ key: skipKey('water', time, today), icon: 'drop' as IconName, domain: 'water' as Domain, label: E.glass, time })),
+  ].filter((x) => seen.includes(x.key));
   const thanks = () => {
     if (preview) return;
     successHaptic();
@@ -231,20 +250,25 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
             style={s.helpBtn}
             onPress={() => !preview && primary && Linking.openURL(`tel:${primary.phone.replace(/\s/g, '')}`)}
           />
-          <Button
-            label={E.help}
-            variant="tonal"
-            tone="red"
-            icon="shield"
-            stacked
-            style={s.helpBtn}
-            disabled={preview}
-            onPress={() => {
-              if (preview) return;
-              elderAnswers.requestHelp(elder.id);
-              setHelp(true);
-            }}
-          />
+          {/* Apagado hasta probar el aviso push real: un botón de ayuda que no avisa a nadie es peor que no tenerlo. */}
+          {FEATURES.help ? (
+            <Button
+              label={E.help}
+              variant="tonal"
+              tone="red"
+              icon="shield"
+              stacked
+              style={s.helpBtn}
+              disabled={preview}
+              onPress={() => {
+                if (preview) return;
+                setHelp(true);
+                if (!FEATURES.serverData) return void elderAnswers.requestHelp(elder.id);
+                setHelpResult('sending');
+                requestHelp(randomUUID()).then(setHelpResult, () => setHelpResult('failed'));
+              }}
+            />
+          ) : null}
         </View>
       }
     >
@@ -256,9 +280,12 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         {/* Visible y etiquetado (antes: gesto oculto de 2 s). Discreto para no competir con la tarea del momento. */}
         {preview ? null : <OptionsButton onPress={() => router.push('/elder/options' as never)} />}
       </View>
+      {preview ? null : <SyncNotice />}
+      {preview ? null : <CareDataConsent />}
+      {preview || !FEATURES.serverData ? null : <TrustedContactConsent elderId={elder.id} />}
 
       {/* Solo informa: los permisos se cambian en Opciones > Permisos, nunca desde aquí. */}
-      {elder.locationConsent === 'granted' ? (
+      {FEATURES.location && elder.locationConsent === 'granted' ? (
         <View accessible accessibilityLabel={E.sharingLocation} style={[s.locationChip, t.hairline]}>
           <Icon name="location" color={t.ink.mint} size={16} />
           <AppText variant="caption" color={t.c.text}>{E.sharingLocation}</AppText>
@@ -287,6 +314,22 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
         </View>
       </Appear>
 
+      {skipped.length ? (
+        <View style={s.later}>
+          <AppText variant="h3" accessibilityRole="header">{E.skippedTitle}</AppText>
+          {skipped.map((x) => (
+            <View key={x.key} style={s.skipped}>
+              <IconTile icon={x.icon} domain={x.domain} />
+              <View style={s.flex}>
+                <AppText variant="bodyStrong">{x.label}</AppText>
+                <AppText variant="secondary" color={t.c.muted}>{`${formatClock(x.time)}. ${E.skipped}`}</AppText>
+              </View>
+              <Button label={E.unskip} accessibilityHint={x.label} size="md" variant="ghost" disabled={preview} onPress={() => unskip(x.key)} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <View style={s.later}>
         <AppText variant="h3">{E.later}</AppText>
         {later.length ? (
@@ -313,7 +356,16 @@ export function ElderScreen({ elderId, preview = false }: { elderId: string; pre
       </View>
 
       <BottomSheet visible={help} onClose={() => setHelp(false)} title={E.helpTitle}>
-        <AppText variant="body">{E.helpBody}</AppText>
+        <AppText variant="body" accessibilityLiveRegion="polite">
+          {!FEATURES.serverData || !helpResult
+            ? E.helpBody
+            : helpResult === 'sending'
+              ? E.helpSending
+              : helpResult !== 'failed' && helpResult.notice === 'SENT'
+                ? E.helpSent(helpResult.notifiedPeople)
+                : E.helpNotSent}
+        </AppText>
+        {helpResult && typeof helpResult === 'object' && helpResult.simulated ? <AppText variant="secondary">{E.helpSimulated}</AppText> : null}
         {contacts.map((c) => (
           <Button key={c.id} label={E.call(c.name)} icon="phone" variant="tonal" tone="mint" size="elder" onPress={() => Linking.openURL(`tel:${c.phone.replace(/\s/g, '')}`)} />
         ))}
@@ -336,7 +388,7 @@ function questionText(item: ElderItem): string | null {
     case 'dose':
       return E.doseTitle(item.item.medication.name);
     case 'checkin':
-      return item.step === 'mood' ? E.moodQ : item.step === 'sleep' ? E.sleepQ : E.unwellQ;
+      return { mood: E.moodQ, sleep: E.sleepQ, unwell: E.unwellQ, ate: E.ateQ, call: E.callQ }[item.step];
     case 'meal':
       return E.mealQ[item.meal.kind];
     case 'activity':
@@ -395,12 +447,18 @@ function ItemView({
       return (
         <View style={s.itemBody}>
           {title(E.doseTitle(medication.name))}
+          {medication.photoUri ? <Image source={{ uri: medication.photoUri }} style={s.medPhoto} contentFit="cover" accessibilityLabel={`Foto de ${medication.name}`} /> : null}
           <AppText variant="heroL" color={d.text} align="center" style={s.tabular}>
             {formatClock(effectiveTime(dose))}
           </AppText>
           <AppText variant="h3" color={d.text} align="center">
             {doseText(medication)}
           </AppText>
+          {medication.description ? (
+            <AppText variant="body" color={d.text} align="center">
+              {medication.description}
+            </AppText>
+          ) : null}
           {medication.instructions ? (
             <AppText variant="body" color={d.muted} align="center">
               {medication.instructions}
@@ -416,19 +474,20 @@ function ItemView({
     }
     case 'checkin': {
       const step = item.step;
-      const n = step === 'mood' ? 1 : step === 'sleep' ? 2 : 3;
+      const n = step === 'mood' ? 1 : step === 'sleep' || step === 'ate' ? 2 : 3;
+      const yesNo = (key: 'unwell' | 'ate' | 'wantsCall', noLabel: string) => (
+        <View style={s.twoCol}>
+          <Button label={E.yes} size="elder" variant="white" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [key]: true }, elderId); onThanks(); }} />
+          <Button label={noLabel} size="elder" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [key]: false }, elderId); onThanks(); }} />
+        </View>
+      );
       return (
         <View style={s.itemBody}>
           <AppText variant="captionStrong" color={d.muted}>
             {E.progress(n, 3)}
           </AppText>
           {title(questionText(item)!)}
-          {step === 'unwell' ? (
-            <View style={s.twoCol}>
-              <Button label={E.yes} size="elder" variant="white" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ unwell: true }, elderId); onThanks(); }} />
-              <Button label={E.no} size="elder" style={s.flex} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ unwell: false }, elderId); onThanks(); }} />
-            </View>
-          ) : (
+          {step === 'unwell' ? yesNo('unwell', E.no) : step === 'ate' ? yesNo('ate', E.notYet) : step === 'call' ? yesNo('wantsCall', E.no) : (
             <View style={s.faces}>
               {(['good', 'regular', 'bad'] as Answer3[]).map((a) => (
                 <FaceButton key={a} kind={a} disabled={preview} onPress={() => { if (preview) return; elderAnswers.checkin({ [step]: a }, elderId); onThanks(); }} />
@@ -446,7 +505,7 @@ function ItemView({
             {formatClock(item.meal.time)}
           </AppText>
           <Button label={E.yes} icon="check" size="elder" disabled={preview} onPress={() => { if (preview) return; elderAnswers.meal(item.meal.id, 'yes', elderId); onThanks(); }} />
-          <Button label={E.notYet} variant="white" size="elder" disabled={preview} onPress={() => !preview && elderAnswers.meal(item.meal.id, 'no', elderId)} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('meal', item.meal.id, toISODate(new Date())))} />
         </View>
       );
     case 'activity':
@@ -459,7 +518,7 @@ function ItemView({
             </AppText>
           ) : null}
           <Button label={E.yes} icon="check" size="elder" disabled={preview} onPress={() => { if (preview) return; elderAnswers.activity(item.activity.id, true, elderId); onThanks(); }} />
-          <Button label={E.notYet} variant="white" size="elder" disabled={preview} onPress={() => !preview && elderAnswers.activity(item.activity.id, false, elderId)} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('activity', item.activity.id, toISODate(new Date())))} />
         </View>
       );
     case 'water':
@@ -469,7 +528,11 @@ function ItemView({
           <AppText variant="heroL" color={d.text} style={s.tabular}>
             {E.waterProgress(item.glasses, item.goal)}
           </AppText>
+          <AppText variant="h3" color={d.muted} align="center">
+            {E.waterAt(formatClock(item.time))}
+          </AppText>
           <Button label={E.waterBtn} icon="drop" size="elder" variant="solid" tone="sky" disabled={preview} onPress={() => { if (preview) return; elderAnswers.addWater(elderId); onThanks(); }} />
+          <Button label={E.skip} variant="white" size="elder" disabled={preview} onPress={() => onSeen(skipKey('water', item.time, toISODate(new Date())))} />
         </View>
       );
     case 'appointment': {
@@ -578,11 +641,9 @@ function FaceButton({ kind, onPress, disabled }: { kind: Answer3; onPress: () =>
   const s = useStyles();
   const bg = { good: t.c.mintPale, regular: t.c.yellowPale, bad: t.c.coralPale }[kind];
   return (
-    <PressableScale haptic scaleTo={0.92} disabled={disabled} onPress={onPress} accessibilityLabel={strings.answers[kind]} style={s.faceBtn}>
-      <View style={[s.faceCircle, { backgroundColor: t.hc ? t.c.bg : bg }, t.hairline]}>
-        <Face kind={kind} size={72} />
-      </View>
-      <AppText variant="bodyStrong" align="center">{strings.answers[kind]}</AppText>
+    <PressableScale haptic scaleTo={0.97} disabled={disabled} onPress={onPress} accessibilityRole="button" accessibilityLabel={strings.answers[kind]} style={[s.faceBtn, { backgroundColor: t.hc ? t.c.bg : bg }, t.hairline]}>
+      <Face kind={kind} size={60} />
+      <AppText variant="h2" style={s.flex}>{strings.answers[kind]}</AppText>
     </PressableScale>
   );
 }
@@ -605,9 +666,10 @@ const useStyles = makeStyles((t) =>
     twoCol: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     autoAnswers: { width: '100%', gap: spacing.xs },
     full: { width: '100%' },
-    faces: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.xs },
-    faceBtn: { alignItems: 'center', gap: spacing.xs, flexGrow: 1, flexBasis: 90 },
-    faceCircle: { width: 96, height: 96, borderRadius: 48, alignItems: 'center', justifyContent: 'center' },
+    faces: { gap: spacing.sm },
+    faceBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 84, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.card },
+    medPhoto: { alignSelf: 'stretch', height: 180, borderRadius: radius.card },
+    skipped: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.card, backgroundColor: t.c.surface, ...t.hairline },
     later: { marginTop: spacing.section, gap: spacing.sm },
     chipsScroll: { marginHorizontal: -spacing.screen },
     chips: { paddingHorizontal: spacing.screen, gap: spacing.sm, paddingVertical: spacing.xs },

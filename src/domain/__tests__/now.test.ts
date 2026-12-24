@@ -63,7 +63,7 @@ describe('elderNow', () => {
 
   it('agua: pide un vaso si no tomó ninguno desde la última hora programada', () => {
     const water = { ...meta, id: 'w', glasses: 8, times: ['08:00', '09:30', '11:00'] };
-    expect(elderNow(base({ water, glassesToday: 1, lastGlassAt: at(8, 15).toISOString() })).now).toEqual({ kind: 'water', glasses: 1, goal: 8 });
+    expect(elderNow(base({ water, glassesToday: 1, lastGlassAt: at(8, 15).toISOString() })).now).toEqual({ kind: 'water', glasses: 1, goal: 8, time: '09:30' });
     expect(elderNow(base({ water, glassesToday: 2, lastGlassAt: at(9, 40).toISOString() })).now.kind).toBe('done');
   });
 
@@ -87,5 +87,15 @@ describe('elderNow', () => {
     expect(kinds([rem('agua-off', { kind: 'water', enabled: false })]).kind).toBe('done');
     expect(kinds([rem('avisar', { kind: 'medication_alert', enabled: true, medicationId: 'm' })]).kind).toBe('done');
     expect(kinds([rem('simple')])).toMatchObject({ kind: 'reminder' });
+  });
+});
+
+describe('chequeo con servidor (contrato, preguntas versión 1)', () => {
+  const c = (over: object) => ({ ...meta, id: 'c', date: '2026-10-11', mood: null, sleep: null, unwell: null, ...over });
+  it('pregunta cómo se siente, si ya comió y si quiere que lo llamen; nunca por el sueño', () => {
+    const steps = [c({}), c({ mood: 'good' }), c({ mood: 'good', ate: false }), c({ mood: 'good', ate: false, wantsCall: true })].map(
+      (checkin) => elderNow(base({ checkinTime: '09:00', serverCheckin: true, checkin })).now,
+    );
+    expect(steps.map((n) => (n?.kind === 'checkin' ? n.step : null))).toEqual(['mood', 'ate', 'call', null]);
   });
 });

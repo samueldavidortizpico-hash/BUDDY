@@ -1,7 +1,8 @@
+import { useServer11 } from '@/hooks/use-server-11';
 import { Image } from 'expo-image';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { Button } from '@/components/button';
@@ -12,12 +13,14 @@ import { Icon } from '@/components/icon';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { TimeField } from '@/components/time-picker';
+import { FEATURES } from '@/config/features';
 import { CONSULT_TEXT, NO_MATCH_TEXT, type ReviewFinding } from '@/domain/review';
 import { amountText } from '@/domain/schedule';
 import { WEEKDAY_SHORT, addMinutes, sortTimes } from '@/domain/time';
 import type { DoseUnit, MedForm, Medication, Weekday } from '@/domain/types';
 import { normalizeText, parseDecimal } from '@/domain/validation';
 import { db } from '@/infrastructure/local/db';
+import { useConsentPending } from '@/features/sync/server-notices';
 import { strings } from '@/i18n';
 import { medicationActions, type MedicationInput } from '@/state/care';
 import { useActiveElder, useRecords, useUserId } from '@/state/data';
@@ -56,10 +59,10 @@ interface Draft {
   alertDays: number;
 }
 
-function fromMedication(m: Medication | null, photo: string | null): Draft {
+function fromMedication(m: Medication | null): Draft {
   const end = m?.endDate ? parseISODate(m.endDate) : null;
   return {
-    photoUri: photo ?? m?.photoUri ?? null,
+    photoUri: m?.photoUri ?? null,
     name: m?.name ?? '',
     activeIngredient: m?.activeIngredient ?? '',
     strength: m?.strength ?? '',
@@ -94,13 +97,24 @@ export default function MedicationForm() {
   const params = useLocalSearchParams<{ id?: string; elderId?: string; mode?: string; photo?: string }>();
   const userId = useUserId() ?? '';
   const active = useActiveElder();
+  const server11 = useServer11();
   const elderId = params.elderId ?? active?.id ?? null;
   const editing = params.id ? db.get('medications', params.id) ?? null : null;
   const others = useRecords('medications', { elderId });
   const draftKey = `med.${params.id ?? 'new'}`;
-  const [d, setD] = useState<Draft>(() => db.draft<Draft>(userId, draftKey) ?? fromMedication(editing, params.photo ?? null));
+  const [d, setD] = useState<Draft>(() => {
+    const base = db.draft<Draft>(userId, draftKey) ?? fromMedication(editing);
+    return params.photo ? { ...base, photoUri: params.photo } : base; // la foto recién tomada manda sobre el borrador
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
+  // Al guardar con algo mal, la pantalla baja o sube hasta ese campo: antes el error quedaba fuera de la vista.
+  const scroll = useRef<ScrollViewInstance>(null);
+  const tops = useRef<Record<string, number>>({});
+  const mark = (key: string, e: LayoutChangeEvent) => {
+    tops.current[key] = e.nativeEvent.layout.y;
+  };
+  const waitingConsent = useConsentPending(elderId);
   const [leaving, setLeaving] = useState(false);
   const [result, setResult] = useState<{ findings: ReviewFinding[]; id: string } | null>(null);
 
@@ -123,6 +137,11 @@ export default function MedicationForm() {
     return <Redirect href={{ pathname: '/medication/scan', params: { elderId: elderId ?? '' } }} />;
   }
 
+  // Va y vuelve con el mismo medicamento: lo escrito queda en el borrador.
+  const takePhoto = () => {
+    db.setDraft(userId, draftKey, d);
+    router.replace({ pathname: '/medication/scan', params: { elderId: elderId ?? '', ...(params.id ? { id: params.id } : {}) } });
+  };
   const liquid = d.form === 'syrup';
   const drops = d.form === 'drops';
   const doseUnit: DoseUnit = liquid ? 'ml' : drops ? 'drops' : d.form === 'cream' ? 'application' : 'unit';
@@ -143,8 +162,14 @@ export default function MedicationForm() {
     const onHand = d.onHand.trim() ? parseDecimal(d.onHand, 0, 100000) : null;
     if (d.perPackage.trim() && perPackage === null) e.perPackage = M.errors.number;
     if (d.onHand.trim() && onHand === null) e.onHand = M.errors.number;
+    if (!elderId) e.name = M.errors.noPerson;
     setErrors(e);
-    if (Object.keys(e).length || !elderId) return;
+    const first = ['name', 'dose', 'times', 'end', 'perPackage', 'onHand'].find((k) => e[k]);
+    if (first) {
+      const box = first === 'perPackage' || first === 'onHand' ? 'stock' : first;
+      scroll.current?.scrollTo({ y: Math.max(0, (tops.current[box] ?? 0) - spacing.md), animated: true });
+    }
+    if (first || !elderId) return;
     const input: MedicationInput = {
       name: d.name.trim(),
       activeIngredient: d.activeIngredient.trim(),
@@ -171,13 +196,24 @@ export default function MedicationForm() {
     setResult({ findings: r.findings, id });
   };
 
+  const firstError = ['name', 'dose', 'times', 'end', 'perPackage', 'onHand'].map((k) => errors[k]).find(Boolean);
   const toggleDay = (day: Weekday) => set({ days: d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day] });
 
   return (
     <ScreenContainer
       keyboard
       header={<ScreenHeader title={editing ? M.editTitle : M.newTitle} onBack={() => (dirty ? setLeaving(true) : router.back())} fallback="/routine" />}
-      footer={<Button label={M.save} icon="check" onPress={save} haptic />}
+      scrollRef={scroll}
+      footer={
+        <View style={s.footer}>
+          {firstError ? (
+            <AppText variant="secondaryStrong" color={t.ink.danger} accessibilityRole="alert" align="center">
+              {firstError}
+            </AppText>
+          ) : null}
+          <Button label={M.save} icon="check" onPress={save} haptic />
+        </View>
+      }
     >
       <View style={s.stack}>
         {d.photoUri ? (
@@ -188,12 +224,17 @@ export default function MedicationForm() {
               <AppText variant="caption" color={t.c.muted}>
                 {M.scanNote}
               </AppText>
-              <Button label={M.retake} size="sm" variant="ghost" icon="camera" onPress={() => router.replace({ pathname: '/medication/scan', params: { elderId: elderId ?? '' } })} />
+              <Button label={M.retake} size="sm" variant="ghost" icon="camera" onPress={takePhoto} />
             </View>
           </Card>
-        ) : null}
+        ) : (
+          <Button label={M.addPhoto} icon="camera" variant="tonal" tone="coral" onPress={takePhoto} />
+        )}
+        <AppText variant="secondary" color={t.c.muted}>{FEATURES.serverData ? (server11 ? M.photoSends : M.photoWhyServer)(active?.firstName ?? '') : M.photoWhy}</AppText>
 
-        <Field label={M.name} value={d.name} onChangeText={(v) => set({ name: v })} placeholder={M.namePlaceholder} error={errors.name} icon="meds" autoCapitalize="words" />
+        <View onLayout={(e) => mark('name', e)}>
+          <Field label={M.name} value={d.name} onChangeText={(v) => set({ name: v })} placeholder={M.namePlaceholder} error={errors.name} icon="meds" autoCapitalize="words" />
+        </View>
         {duplicate ? (
           <View style={s.warn}>
             <Icon name="warning" color={t.ink.yellow} size={20} />
@@ -211,6 +252,7 @@ export default function MedicationForm() {
           ))}
         </Section>
 
+        <View onLayout={(e) => mark('dose', e)} />
         <Section title={M.dose} hint={M.doseHint} error={errors.dose}>
           {liquid || drops ? null : (
             <>
@@ -231,8 +273,9 @@ export default function MedicationForm() {
           />
         ) : null}
 
+        <View onLayout={(e) => mark('times', e)} />
         <Section title={M.frequency}>
-          <Segmented label={M.frequency} value={d.kind} onChange={(kind) => set({ kind })} options={[{ key: 'times', label: M.fixed }, { key: 'interval', label: M.interval }]} />
+          <Segmented big label={M.frequency} value={d.kind} onChange={(kind) => set({ kind })} options={[{ key: 'times', label: M.fixed }, { key: 'interval', label: M.interval }]} />
         </Section>
         {d.kind === 'times' ? (
           <View style={s.stack}>
@@ -252,21 +295,22 @@ export default function MedicationForm() {
           <View style={s.stack}>
             <Section title={M.everyHours}>
               {INTERVALS.map((h) => (
-                <Chip key={h} label={M.hoursUnit(h)} selected={d.everyHours === h} tone="coral" onPress={() => set({ everyHours: h })} />
+                <Chip big key={h} label={M.hoursUnit(h)} selected={d.everyHours === h} tone="coral" onPress={() => set({ everyHours: h })} />
               ))}
             </Section>
             <TimeField label={M.from} value={d.from} onChange={(v) => set({ from: v })} />
           </View>
         )}
         <Section title={M.days}>
-          <Chip label={M.allDays} selected={!d.days.length} tone="mint" onPress={() => set({ days: [] })} />
+          <Chip big label={M.allDays} selected={!d.days.length} tone="mint" onPress={() => set({ days: [] })} />
           {([1, 2, 3, 4, 5, 6, 0] as Weekday[]).map((day) => (
-            <Chip key={day} label={WEEKDAY_SHORT[day]} selected={d.days.includes(day)} tone="mint" onPress={() => toggleDay(day)} />
+            <Chip big key={day} label={WEEKDAY_SHORT[day]} selected={d.days.includes(day)} tone="mint" onPress={() => toggleDay(day)} />
           ))}
         </Section>
 
+        <View onLayout={(e) => mark('end', e)} />
         <Section title={M.duration}>
-          <Segmented label={M.duration} value={d.continuous ? 'c' : 'u'} onChange={(v) => set({ continuous: v === 'c' })} options={[{ key: 'c', label: M.continuous }, { key: 'u', label: M.until }]} />
+          <Segmented big label={M.duration} value={d.continuous ? 'c' : 'u'} onChange={(v) => set({ continuous: v === 'c' })} options={[{ key: 'c', label: M.continuous }, { key: 'u', label: M.until }]} />
         </Section>
         {!d.continuous ? (
           <View style={s.row}>
@@ -285,6 +329,7 @@ export default function MedicationForm() {
         <Field label={M.purpose} optional value={d.purpose} onChangeText={(v) => set({ purpose: v })} hint={M.purposeHint} />
         <Field label={M.description} optional value={d.description} onChangeText={(v) => set({ description: v })} hint={M.descriptionHint} multiline />
 
+        <View onLayout={(e) => mark('stock', e)} />
         <Card variant="tint" tone="yellow" style={s.stack}>
           <AppText variant="h3">{M.stock}</AppText>
           <AppText variant="caption">{M.stockHint}</AppText>
@@ -337,6 +382,14 @@ export default function MedicationForm() {
           </View>
         )}
         <AppText variant="secondaryStrong">{CONSULT_TEXT}</AppText>
+        {waitingConsent ? (
+          <View style={s.warn}>
+            <Icon name="clock" color={t.ink.yellow} />
+            <AppText variant="secondaryStrong" style={s.flex}>
+              {M.savedWaiting(active?.firstName ?? '')}
+            </AppText>
+          </View>
+        ) : null}
         <Button
           label={strings.common.done}
           onPress={() => {
@@ -369,13 +422,13 @@ function Section({ title, hint, error, children }: { title: string; hint?: strin
   const t = useTheme();
   return (
     <View style={{ gap: spacing.xs }}>
-      <AppText variant="secondaryStrong">{title}</AppText>
+      <AppText variant="h3">{title}</AppText>
       {hint ? (
         <AppText variant="caption" color={t.c.muted}>
           {hint}
         </AppText>
       ) : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>{children}</View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>{children}</View>
       {error ? (
         <AppText variant="caption" color={t.ink.danger}>
           {error}
@@ -390,6 +443,7 @@ const useStyles = makeStyles((t) =>
     soonRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     soon: { paddingHorizontal: spacing.xs, paddingVertical: 2, borderRadius: 999, backgroundColor: t.c.lavenderPale },
     flex: { flex: 1 },
+    footer: { gap: spacing.xs },
     stack: { gap: spacing.md },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     third: { flexGrow: 1, flexBasis: 90 },

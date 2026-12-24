@@ -125,6 +125,20 @@ export function fakeCognito({ poolId, refreshDays }: FakeCognitoOptions) {
       } else f.used.set(token, Date.now());
       return ok({ AuthenticationResult: tokens(f) });
     }
+    // Recuperar contraseña. El código válido es siempre 123456. Un correo desconocido responde igual (no delata quién existe).
+    if (operation === 'ForgotPassword') return ok({ CodeDeliveryDetails: { DeliveryMedium: 'EMAIL', Destination: 'p***@example.com' } });
+    if (operation === 'ConfirmForgotPassword') {
+      const user = users.get(String(body.Username));
+      if (!user || body.ConfirmationCode !== '123456') return fail('CodeMismatchException');
+      if (String(body.Password).length < 8) return fail('InvalidPasswordException');
+      user.password = String(body.Password);
+      return ok({});
+    }
+    if (operation === 'GlobalSignOut') {
+      const sub = (JSON.parse(Buffer.from(String(body.AccessToken).split('.')[1], 'base64url').toString()) as { sub: string }).sub;
+      families.filter((f) => f.user.sub === sub).forEach((f) => (f.revoked = true));
+      return ok({});
+    }
     if (operation === 'RevokeToken') {
       const f = families.find((x) => x.current === body.Token);
       if (f) f.revoked = true;

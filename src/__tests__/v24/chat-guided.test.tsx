@@ -48,6 +48,10 @@ async function say(text: string) {
   await fireEvent.press(screen.getByRole('button', { name: B.send }));
   await wait();
 }
+const yes = async () => {
+  await fireEvent.press(screen.getByRole('button', { name: B.auto.yes }));
+  await wait();
+};
 const chat = async () => await render(<RenderProviders><Buddy /></RenderProviders>);
 const userBubbles = () => db.list('messages', testUser.id, elderId).filter((m) => m.from === 'user').length;
 
@@ -170,24 +174,46 @@ it('quita la indicación redundante del nombre y conserva la hora de cada mensaj
 it('crea, pausa, cambia y consulta automatizaciones desde BUDDY', async () => {
   await chat();
   await say('pregúntale todos los días a las 8 de la noche cómo se siente');
+  // Nada se guarda sin confirmar.
+  expect(list('reminders').filter((r) => r.automation)).toHaveLength(0);
+  await yes();
   const rows = list('reminders').filter((r) => r.automation);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ time: '20:00', automation: { kind: 'mood', enabled: true } });
   await say('en la mañana a las 7 pregúntale cómo durmió');
+  await yes();
   const sleep = list('reminders').find((r) => r.automation?.kind === 'sleep')!;
   expect(sleep.time).toBe('07:00');
   await say('cámbiale la pregunta de cómo se siente a las 9');
+  await yes();
   expect(list('reminders').find((r) => r.id === rows[0].id)?.time).toBe('09:00');
   await say('pausa la pregunta del sueño');
+  expect(list('reminders').find((r) => r.id === sleep.id)?.automation?.enabled).toBe(true);
+  await yes();
   expect(list('reminders').find((r) => r.id === sleep.id)?.automation?.enabled).toBe(false);
   await say('¿qué automatizaciones tiene?');
   // V4: una sola frase legible, con la hora en a. m./p. m. (docs/VOZ_DE_BUDDY.md).
   expect(screen.getAllByText(/«¿Cómo dormiste\?» a las 7:00 a\. m\. \(en pausa\)/).length).toBeGreaterThan(0);
 });
 
+it('una propuesta se puede rechazar, y lo confirmado se puede deshacer', async () => {
+  await chat();
+  await say('pregúntale a las 8 de la noche cómo se siente');
+  await fireEvent.press(screen.getByRole('button', { name: B.auto.no }));
+  await wait();
+  expect(list('reminders').filter((r) => r.automation)).toHaveLength(0);
+  await say('pregúntale a las 8 de la noche cómo se siente');
+  await yes();
+  expect(list('reminders').filter((r) => r.automation)).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: strings.common.undo }));
+  await wait();
+  expect(list('reminders').filter((r) => r.automation)).toHaveLength(0);
+});
+
 it('combina un medicamento y una pregunta sin mezclar sus horas', async () => {
   await chat();
   await say('agrégale losartán a las 6 y pregúntale cómo se siente a las 8');
+  await yes();
   expect(list('reminders').find((r) => r.automation?.kind === 'mood')?.time).toBe('08:00');
   expect(card()).toBeTruthy();
   expect(within(card()).getAllByText(/Losartán/i).length).toBeGreaterThan(0);
@@ -202,6 +228,7 @@ it('crea un aviso por toma no confirmada a la hora real del medicamento', async 
     instructions: '', purpose: '', description: '', unitsPerPackage: null, unitsOnHand: null, refillAlertDays: 3, photoUri: null, paused: false,
   }, { userId: testUser.id, elderId });
   await say('avísame si no se toma losartán');
+  await yes();
   expect(list('reminders').find((r) => r.automation?.kind === 'medication_alert')).toMatchObject({ time: '08:00', automation: { medicationId: med.id, enabled: true } });
 });
 

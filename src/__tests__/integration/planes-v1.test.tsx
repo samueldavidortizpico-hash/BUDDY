@@ -10,6 +10,7 @@ import Health from '@/app/(caregiver)/(tabs)/health';
 import InviteScreen from '@/app/(caregiver)/settings/invite';
 import Settings from '@/app/(caregiver)/settings/index';
 import { FEATURES } from '@/config/features';
+import { COMPARISON, PLANS } from '@/config/plans';
 import { db } from '@/infrastructure/local/db';
 import { strings } from '@/i18n';
 import { invites } from '@/state/invites';
@@ -65,6 +66,18 @@ describe('V1: todo gratis, sin planes a la vista', () => {
     await fireEvent.press(screen.getByRole('button', { name: strings.invite.create }));
     await waitFor(() => expect(invites.list(elderId)).toHaveLength(1));
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('ningún texto de planes o precios promete IA, análisis de medicamentos, reloj, ubicación ni reporte médico', () => {
+    const text = (v: unknown): string[] =>
+      typeof v === 'string' ? [v]
+      : typeof v === 'function' ? [String(v('X', 'X', 'X'))]
+      : v && typeof v === 'object' ? Object.values(v).flatMap(text)
+      : [];
+    const all = text([PLANS, COMPARISON, strings.plus]);
+    expect(all).toContain('Chat con BUDDY'); // control: sí se están leyendo los textos
+    const missing = /\bIA\b|inteligen|an[aá]li[sz]|interacci|reloj|pasos|ubicaci|mapa|reporte|PDF/i;
+    expect(all.filter((s) => missing.test(s))).toEqual([]);
   });
 
   it('Ajustes no muestra la sección Plan', async () => {

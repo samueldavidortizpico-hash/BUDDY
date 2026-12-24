@@ -9,9 +9,13 @@ import { Card } from '@/components/card';
 import { IconTile } from '@/components/icon-tile';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { FEATURES } from '@/config/features';
 import { ElderLocation } from '@/features/elder/location';
-import { notificationPermission, type PermissionState } from '@/infrastructure/notifications';
+import { ServerConsent } from '@/features/elder/server-consents';
+import { useServer11 } from '@/hooks/use-server-11';
+import { askExactAlarms, exactAlarmsAllowed, notificationPermission, type PermissionState } from '@/infrastructure/notifications';
 import { db, useDb } from '@/infrastructure/local/db';
+import { AlarmSettings, PhoneGuide } from '@/features/alarm/alarm-settings';
 import { strings } from '@/i18n';
 import { beat, elderAnswers } from '@/state/care';
 import { useSession } from '@/state/session';
@@ -35,6 +39,8 @@ export default function ElderPermissionsScreen() {
   const caregiver = user?.role === 'elder' ? '' : (user?.name.split(' ')[0] ?? '');
   const [permission, setPermission] = useState<PermissionState>('undetermined');
   const [busy, setBusy] = useState(false);
+  const server11 = useServer11() && user?.role === 'elder'; // solo él, desde su cuenta
+  const [exact, setExact] = useState(true);
   const [camera, requestCamera] = useCameraPermissions();
   const cameraBefore = useRef<boolean | null>(null);
 
@@ -53,7 +59,12 @@ export default function ElderPermissionsScreen() {
   }, [elder, ownerId]);
   useEffect(() => {
     void notificationPermission(false).then(recordState);
-    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') void notificationPermission(false).then(recordState); });
+    void exactAlarmsAllowed().then(setExact);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void notificationPermission(false).then(recordState);
+      void exactAlarmsAllowed().then(setExact);
+    });
     return () => sub.remove();
   }, [elder, recordState]);
   // Cámara: novedad solo cuando cambia después de la primera lectura.
@@ -88,8 +99,19 @@ export default function ElderPermissionsScreen() {
           {permission === 'granted' || permission === 'unsupported' ? null : (
             <Button label={permission === 'denied' ? P.openSettings : P.enable} size="elder" loading={busy} onPress={permission === 'denied' ? () => { void Linking.openSettings(); } : enable} />
           )}
+          {/* Android 12+: sin "Alarmas y recordatorios" el aviso puede llegar unos minutos tarde. */}
+          {permission === 'granted' && !exact ? (
+            <View style={styles.stack}>
+              <AppText variant="secondary">{P.exactBody}</AppText>
+              <Button label={P.exactEnable} size="elder" variant="tonal" onPress={() => { void askExactAlarms().then(setExact); }} />
+            </View>
+          ) : null}
         </Card>
-        <Card style={styles.card}>
+        <AlarmSettings />
+        <PhoneGuide />
+        {FEATURES.location && server11 ? <ServerConsent type="LOCATION" /> : null}
+        {server11 && FEATURES.level2Review ? <ServerConsent type="AI" /> : null}
+        {FEATURES.location && !FEATURES.serverData ? <Card style={styles.card}>
           <View style={styles.head}>
             <IconTile icon="location" domain="activity" />
             <View style={styles.flex}>
@@ -98,7 +120,7 @@ export default function ElderPermissionsScreen() {
             </View>
           </View>
           <ElderLocation elder={elder} caregiver={caregiver} preview={false} />
-        </Card>
+        </Card> : null}
         <Card style={styles.card}>
           <View style={styles.head}>
             <IconTile icon="camera" domain="mood" />

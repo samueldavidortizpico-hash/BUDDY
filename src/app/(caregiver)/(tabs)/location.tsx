@@ -5,12 +5,16 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { PulseRings } from '@/components/charts';
 import { Icon } from '@/components/icon';
-import { LocationMap, MAP_ATTRIBUTION } from '@/components/location-map';
+import { LocationMap, MAP_ATTRIBUTION, mapsReady } from '@/components/location-map';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
+import { Skeleton } from '@/components/states';
 import { IconTile } from '@/components/icon-tile';
+import { FEATURES } from '@/config/features';
 import { locationView } from '@/domain/location';
+import { LocationNotYet, ServerLocation } from '@/features/care/server-location';
 import { useNow } from '@/hooks/use-now';
+import { useServer11 } from '@/hooks/use-server-11';
 import { strings } from '@/i18n';
 import { useActiveElder, useRecords } from '@/state/data';
 import { locationActions } from '@/state/location';
@@ -30,6 +34,25 @@ const hm = (iso: string) => {
  * inventada: sin datos reales, el estado lo explica y ofrece "Solicitar ubicación".
  */
 export default function LocationScreen() {
+  return FEATURES.serverData ? <FromServer /> : <OnThisPhone />;
+}
+
+/** Con servidor: la última posición, solo cuando se pide (contrato 1.1.0). */
+function FromServer() {
+  const elder = useActiveElder();
+  const ready = useServer11();
+  const { height } = useWindowDimensions();
+  const big = Math.max(260, Math.round(height * 0.42));
+  if (!elder) return null;
+  return (
+    <ScreenContainer header={<ScreenHeader title={L.title(elder.firstName)} fallback="/summary" />}>
+      {ready === undefined ? <Skeleton height={big} /> : ready ? <ServerLocation key={elder.id} elder={elder} height={big} /> : <LocationNotYet elder={elder} unknown={ready === null} height={big} />}
+    </ScreenContainer>
+  );
+}
+
+/** Sin servidor: lo registrado en este mismo celular. */
+function OnThisPhone() {
   const t = useTheme();
   const s = useStyles();
   const now = useNow(60_000);
@@ -48,7 +71,7 @@ export default function LocationScreen() {
           <>
             {/* Mapa en la mitad superior (V4). */}
             <LocationMap lat={v.last.lat} lng={v.last.lng} accuracy={v.last.accuracy} label={L.title(name)} height={Math.max(260, Math.round(height * 0.42))} />
-            <AppText variant="caption" color={t.c.muted}>{MAP_ATTRIBUTION}</AppText>
+            {mapsReady() ? <AppText variant="caption" color={t.c.muted}>{MAP_ATTRIBUTION}</AppText> : null}
             <Card style={s.stack}>
               <View style={s.row}>
                 {/* Punto "en vivo": late mientras la ubicación es reciente; si está vieja, queda el aviso de abajo. */}

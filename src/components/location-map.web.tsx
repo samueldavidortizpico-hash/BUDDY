@@ -35,6 +35,8 @@ export function LocationMap({ lat, lng, label, height = 280 }: LocationMapProps)
   );
 }
 
+export const mapsReady = () => true;
+
 export const MAP_ATTRIBUTION = '© colaboradores de OpenStreetMap (openstreetmap.org/copyright)';
 
 const styles = StyleSheet.create({

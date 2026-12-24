@@ -3,7 +3,7 @@
  * - Franja central menta, hora grande en vivo arriba, ítems que escalan y se desvanecen con la distancia (hilo de UI).
  * - Alternativa accesible: botones −/+ (hora y 5 minutos) y la rueda expuesta como control ajustable.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
@@ -17,7 +17,7 @@ import { tapHaptic } from '@/utils/haptics';
 import { AppText } from './app-text';
 import { Button } from './button';
 import { BottomSheet } from './feedback';
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 
 const ROW = touch.timeRow; // 56
 const VISIBLE = 5;
@@ -33,24 +33,7 @@ export function TimeField({ label, value, onChange, onRemove }: { label: string;
   return (
     <>
       <View style={s.fieldRow}>
-        <Pressable
-          onPress={() => setOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`${label}: ${formatClock(value)}`}
-          accessibilityHint={strings.time.hint}
-          style={({ pressed }) => [s.field, pressed && { opacity: 0.8 }]}
-        >
-          <Icon name="clock" color={t.ink.mint} />
-          <View style={s.flex}>
-            <AppText variant="caption" color={t.c.muted}>
-              {label}
-            </AppText>
-            <AppText variant="h3" style={s.tabular}>
-              {formatClock(value)}
-            </AppText>
-          </View>
-          <Icon name="pencil" color={t.c.muted} size={20} />
-        </Pressable>
+        <PickerField icon="clock" label={label} text={formatClock(value)} hint={strings.time.hint} onPress={() => setOpen(true)} />
         {onRemove ? (
           <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`${strings.common.delete} ${formatClock(value)}`} hitSlop={6} style={s.remove}>
             <Icon name="trash" color={t.ink.danger} size={20} />
@@ -72,6 +55,37 @@ export function TimeField({ label, value, onChange, onRemove }: { label: string;
   );
 }
 
+/** Valor que se elige en una hoja: etiqueta, valor grande y lápiz. */
+export function PickerField({ icon, label, text, hint, onPress }: { icon: IconName; label: string; text: string; hint: string; onPress: () => void }) {
+  const t = useTheme();
+  const s = useStyles();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}: ${text}`} accessibilityHint={hint} style={({ pressed }) => [s.field, pressed && { opacity: 0.8 }]}>
+      <Icon name={icon} color={t.ink.mint} />
+      <View style={s.flex}>
+        <AppText variant="caption" color={t.c.muted}>
+          {label}
+        </AppText>
+        <AppText variant="h3" style={s.tabular}>
+          {text}
+        </AppText>
+      </View>
+      <Icon name="pencil" color={t.c.muted} size={20} />
+    </Pressable>
+  );
+}
+
+/** Las ruedas con la franja que marca lo elegido. */
+export function WheelRow({ children }: { children: ReactNode }) {
+  const s = useStyles();
+  return (
+    <View style={s.wheels}>
+      <View pointerEvents="none" style={s.band} />
+      {children}
+    </View>
+  );
+}
+
 export function TimeWheelPicker({ visible, title, value, onClose, onConfirm }: { visible: boolean; title: string; value: string; onClose: () => void; onConfirm: (v: string) => void }) {
   const s = useStyles();
   const t = useTheme();
@@ -85,15 +99,14 @@ export function TimeWheelPicker({ visible, title, value, onClose, onConfirm }: {
       <AppText variant="heroL" align="center" style={s.tabular} accessibilityLiveRegion="polite">
         {formatClock(draft)}
       </AppText>
-      <View style={s.wheels}>
-        <View pointerEvents="none" style={s.band} />
+      <WheelRow>
         <Wheel items={HOURS.map(String)} index={parts.hour - 1} onIndex={(i) => set({ hour: i + 1 })} label={strings.time.hour} />
         <AppText variant="h2" style={s.colon}>
           :
         </AppText>
         <Wheel items={MINUTES.map((m) => String(m).padStart(2, '0'))} index={Math.round(parts.minute / 5) % 12} onIndex={(i) => set({ minute: i * 5 })} label={strings.time.minutes} />
         <Wheel items={PERIOD} index={parts.pm ? 1 : 0} onIndex={(i) => set({ pm: i === 1 })} label={strings.time.period} />
-      </View>
+      </WheelRow>
       {/* Alternativa accesible y para teclado */}
       <View style={s.steps}>
         <StepButton icon="minus" label={strings.time.hourLess} onPress={() => setDraft(addMinutes(draft, -60))} />
@@ -109,7 +122,7 @@ export function TimeWheelPicker({ visible, title, value, onClose, onConfirm }: {
   );
 }
 
-function StepButton({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: string; onPress: () => void }) {
+export function StepButton({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: string; onPress: () => void }) {
   const s = useStyles();
   const t = useTheme();
   return (
@@ -128,7 +141,7 @@ function StepButton({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: s
   );
 }
 
-function Wheel({ items, index, onIndex, label }: { items: string[]; index: number; onIndex: (i: number) => void; label: string }) {
+export function Wheel({ items, index, onIndex, label, wide }: { items: string[]; index: number; onIndex: (i: number) => void; label: string; wide?: boolean }) {
   const s = useStyles();
   const ref = useRef<Animated.ScrollView>(null);
   const y = useSharedValue(index * ROW);
@@ -158,7 +171,7 @@ function Wheel({ items, index, onIndex, label }: { items: string[]; index: numbe
 
   return (
     <View
-      style={s.wheel}
+      style={[s.wheel, wide && s.wheelWide]}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={label}
@@ -178,9 +191,18 @@ function Wheel({ items, index, onIndex, label }: { items: string[]; index: numbe
         onMomentumScrollEnd={end}
         onScrollEndDrag={end}
       >
-        {items.map((it, i) => (
-          <WheelItem key={it} label={it} i={i} y={y} />
-        ))}
+        {items.map((it, i) =>
+          // ponytail: las listas largas (peso) van sin el efecto de profundidad: cientos de estilos animados traban un celular modesto.
+          items.length > 60 ? (
+            <View key={it} style={s.plainItem}>
+              <AppText variant="h2" accessibilityElementsHidden importantForAccessibility="no">
+                {it}
+              </AppText>
+            </View>
+          ) : (
+            <WheelItem key={it} label={it} i={i} y={y} />
+          ),
+        )}
       </Animated.ScrollView>
       {Platform.OS === 'web' ? <WebScrollEnd onEnd={(off) => commit(off)} y={y} /> : null}
     </View>
@@ -249,6 +271,8 @@ const useStyles = makeStyles((t) =>
       borderColor: t.hc ? t.c.text : t.c.mint,
     },
     wheel: { width: 76, height: ROW * VISIBLE },
+    wheelWide: { width: 160 },
+    plainItem: { height: ROW, alignItems: 'center', justifyContent: 'center' },
     colon: { marginHorizontal: -4 },
     steps: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, justifyContent: 'center' },
     step: {

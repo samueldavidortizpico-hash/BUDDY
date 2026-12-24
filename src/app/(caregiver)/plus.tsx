@@ -16,6 +16,7 @@ import { IconTile } from '@/components/icon-tile';
 import { PressableScale } from '@/components/pressable-scale';
 import { BuddyRobot } from '@/components/robot';
 import { FEATURES } from '@/config/features';
+import { ServerPlans } from '@/features/plans/server-plans';
 import { COMPARISON, formatCOP, PLAN_ORDER, PLANS, RECOMMENDED_PLAN, yearlySavings, type BillingPeriod, type PaidPlanId, type PlanId } from '@/config/plans';
 import { hasRevenueCatPublicKey, revenueCatProvider } from '@/domain/entitlements';
 import { strings } from '@/i18n';
@@ -35,7 +36,9 @@ const P = strings.plus;
  */
 /** V1 sin planes de pago: la ruta lleva al inicio (`FEATURES.paidPlans`). */
 export default function PlusRoute() {
-  return FEATURES.paidPlans ? <BuddyPlus /> : <Redirect href="/" />;
+  if (!FEATURES.paidPlans) return <Redirect href="/" />;
+  // Con servidor: plan, topes y funciones de `GET /me/entitlements`, sin precios escritos en la app.
+  return FEATURES.serverData ? <ServerPlans /> : <BuddyPlus />;
 }
 
 function BuddyPlus() {

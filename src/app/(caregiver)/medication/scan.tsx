@@ -19,24 +19,32 @@ import { successHaptic } from '@/utils/haptics';
 
 const C = strings.scan;
 
+/** La mayor hasta 1920 px: se lee bien y no ocupa de más (al subirla, `sync/photos.ts` la deja en 1 MB). Sin ninguna así, la que use el celular. */
+export function photoSize(sizes: string[]): string | undefined {
+  const side = (v: string) => Math.max(...v.split('x').map(Number));
+  return sizes.filter((v) => /^\d+x\d+$/.test(v) && side(v) >= 1024 && side(v) <= 1920).sort((a, b) => side(b) - side(a))[0];
+}
+
 /** Foto del envase. No hay lectura automática: la foto acompaña al formulario para completarlo a mano. */
 export default function Scan() {
   const router = useRouter();
   const t = useTheme();
   const s = useStyles();
   const insets = useSafeAreaInsets();
-  const { elderId } = useLocalSearchParams<{ elderId?: string }>();
+  const { elderId, id } = useLocalSearchParams<{ elderId?: string; id?: string }>();
+  const back = { elderId: elderId ?? '', ...(id ? { id } : {}) };
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const [ready, setReady] = useState(false);
   const [torch, setTorch] = useState(false);
+  const [size, setSize] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   const done = async (uri: string) => {
     setBusy(true);
     const saved = await savePhoto(uri);
     successHaptic();
-    router.replace({ pathname: '/medication/new', params: { elderId: elderId ?? '', photo: saved } });
+    router.replace({ pathname: '/medication/new', params: { ...back, photo: saved } });
   };
 
   const capture = async () => {
@@ -50,7 +58,7 @@ export default function Scan() {
     if (!r.canceled && r.assets[0]?.uri) await done(r.assets[0].uri);
   };
 
-  const manual = () => router.replace({ pathname: '/medication/new', params: { elderId: elderId ?? '', mode: 'manual' } });
+  const manual = () => router.replace({ pathname: '/medication/new', params: { ...back, mode: 'manual' } });
 
   if (!permission?.granted) {
     return (
@@ -73,7 +81,10 @@ export default function Scan() {
 
   return (
     <View style={s.root}>
-      <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} onCameraReady={() => setReady(true)} />
+      <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} pictureSize={size} onCameraReady={() => {
+        setReady(true);
+        camera.current?.getAvailablePictureSizesAsync().then((v) => setSize(photoSize(v)), () => undefined);
+      }} />
       <View style={[s.top, { paddingTop: insets.top + spacing.xs }]}>
         <ScreenHeader title={C.title} />
       </View>

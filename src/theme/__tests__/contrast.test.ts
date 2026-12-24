@@ -4,7 +4,6 @@
  */
 import { themes, type Theme } from '..';
 import { contrast } from '../contrast';
-import { SLIDES } from '@/features/onboarding/hero';
 
 const solid = (hex: string) => /^#[0-9a-f]{6}$/i.test(hex);
 
@@ -51,6 +50,15 @@ describe.each(Object.values(themes).map((t) => [t.name, t] as const))('tema %s',
   });
 });
 
+// V4.4: primera apertura. Etiqueta, título y texto de cada presentación sobre el fondo de su paso, en los 4 temas.
+describe.each(Object.values(themes).map((t) => [t.name, t] as const))('presentaciones %s', (_name, t) => {
+  it.each(t.intro.map((sl, i) => [i + 1, sl] as const))('paso %i: etiqueta, título y texto ≥ 4,5:1', (_i, sl) => {
+    expect(contrast(sl.eyebrow, sl.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.c.text, sl.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.c.muted, sl.bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 // V4: mosaicos de icono (glifo ≥ 3:1) y tarjetas de estado del Inicio (texto ≥ 4,5:1).
 describe.each(['light', 'dark'] as const)('V4 %s', (name) => {
   const t = themes[name];
@@ -66,12 +74,5 @@ describe.each(['light', 'dark'] as const)('V4 %s', (name) => {
   it.each(Object.entries(t.status))('estado %s: texto ≥ 4,5:1', (_k, st) => {
     expect(contrast(st.text, st.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(st.muted, st.bg)).toBeGreaterThanOrEqual(4.5);
-  });
-});
-
-// Auditoría 2026-12-11 (C1): el texto blanco del onboarding va sobre las paradas media y profunda de cada paso.
-describe('onboarding: texto blanco sobre el degradado', () => {
-  it.each(SLIDES.flatMap((sl, i) => sl.colors.slice(1).map((stop) => [i, stop] as const)))('paso %i, parada %s ≥ 4,5:1', (_i, stop) => {
-    expect(contrast('#FFFFFF', stop)).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -11,11 +11,13 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip, ChipList, Field, Segmented, Stepper } from '@/components/forms';
 import { Icon } from '@/components/icon';
+import { MeasureField } from '@/components/measure-field';
+import { PhoneField } from '@/components/phone-field';
 import { TimeField } from '@/components/time-picker';
 import { describeDays, sortTimes, spreadTimes } from '@/domain/time';
 import type { ActivityKind, ClockTime, Elder, Gender, MealKind, Relation } from '@/domain/types';
 import { ALERT_KINDS } from '@/domain/types';
-import { digitsOnly, formatPhone, isValidColombianPhone, isValidName, parseDecimal } from '@/domain/validation';
+import { formatPhone, isValidName, isValidPhone, parseDecimal, splitPhone } from '@/domain/validation';
 import { db } from '@/infrastructure/local/db';
 import { strings } from '@/i18n';
 import { DEFAULT_MEALS, contactActions, elderActions, routineActions, type ElderBasics } from '@/state/actions';
@@ -71,6 +73,7 @@ interface WhoDraft {
   relation: Relation;
   relationOther: string;
   phone: string;
+  bio: string;
 }
 
 export function useWhoStep(elder: Elder | null): StepHandle & { view: React.ReactNode } {
@@ -91,6 +94,7 @@ export function useWhoStep(elder: Elder | null): StepHandle & { view: React.Reac
       relation: elder?.relation ?? 'mother',
       relationOther: elder?.relationOther ?? '',
       phone: elder?.phone ?? '',
+      bio: elder?.bio ?? '',
     };
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -116,7 +120,8 @@ export function useWhoStep(elder: Elder | null): StepHandle & { view: React.Reac
     const height = d.height.trim() ? parseDecimal(d.height, 100, 230) : null;
     if (d.weight.trim() && weight === null) e.weight = W.errors.weight;
     if (d.height.trim() && height === null) e.height = W.errors.height;
-    if (d.phone.trim() && !isValidColombianPhone(d.phone)) e.phone = strings.setup.contacts.errors.phone;
+    const hasPhone = !!splitPhone(d.phone).number.trim(); // solo el código del país no es un teléfono
+    if (hasPhone && !isValidPhone(d.phone)) e.phone = strings.setup.contacts.errors.phone;
     setErrors(e);
     if (Object.keys(e).length) return false;
     const basics: ElderBasics = {
@@ -129,7 +134,8 @@ export function useWhoStep(elder: Elder | null): StepHandle & { view: React.Reac
       heightCm: height,
       relation: d.relation,
       relationOther: d.relation === 'other' ? d.relationOther.trim() : '',
-      phone: digitsOnly(d.phone),
+      phone: hasPhone ? d.phone.trim() : '',
+      bio: (d.bio ?? '').trim(),
     };
     if (elder) elderActions.update(elder.id, basics);
     else elderActions.create(basics);
@@ -162,8 +168,8 @@ export function useWhoStep(elder: Elder | null): StepHandle & { view: React.Reac
         </View>
       )}
       <View style={styles.row}>
-        <Field label={W.weight} optional value={d.weight} onChangeText={(v) => set({ weight: v })} keyboardType="decimal-pad" error={errors.weight} style={styles.half} />
-        <Field label={W.height} optional value={d.height} onChangeText={(v) => set({ height: v })} keyboardType="number-pad" error={errors.height} style={styles.half} />
+        <View style={styles.half}><MeasureField kind="weight" label={W.weight} value={parseDecimal(d.weight, 25, 250)} onChange={(v) => set({ weight: v === null ? '' : String(v) })} /></View>
+        <View style={styles.half}><MeasureField kind="height" label={W.height} value={parseDecimal(d.height, 100, 230)} onChange={(v) => set({ height: v === null ? '' : String(v) })} /></View>
       </View>
       <Group label={W.relation}>
         {(Object.keys(W.relations) as Relation[]).map((r) => (
@@ -171,7 +177,8 @@ export function useWhoStep(elder: Elder | null): StepHandle & { view: React.Reac
         ))}
       </Group>
       {d.relation === 'other' ? <Field label={W.relationOther} value={d.relationOther} onChangeText={(v) => set({ relationOther: v })} /> : null}
-      <Field label={W.phone} optional hint={W.phoneWhy} value={d.phone} onChangeText={(v) => set({ phone: v })} keyboardType="phone-pad" icon="phone" error={errors.phone} />
+      <PhoneField label={W.phone} optional hint={W.phoneWhy} value={d.phone} onChange={(phone) => set({ phone })} error={errors.phone} />
+      <Field label={W.bio(d.firstName.trim())} optional hint={W.bioHint} value={d.bio ?? ''} onChangeText={(v) => set({ bio: v })} multiline maxLength={500} />
     </View>
   );
   return { save, dirty, view };
@@ -336,7 +343,7 @@ export function useContactsStep(elder: Elder): StepHandle & { view: React.ReactN
   const [d, set, dirty] = useDraft(`${elder.id}.contact`, () => ({ name: '', relation: '', phone: '' }));
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
   const add = () => {
-    const e = { name: isValidName(d.name) ? undefined : C.errors.name, phone: isValidColombianPhone(d.phone) ? undefined : C.errors.phone };
+    const e = { name: isValidName(d.name) ? undefined : C.errors.name, phone: isValidPhone(d.phone) ? undefined : C.errors.phone };
     setErrors(e);
     if (e.name || e.phone) return false;
     contactActions.add({ name: d.name, relation: d.relation, phone: d.phone }, elder.id);
@@ -345,7 +352,7 @@ export function useContactsStep(elder: Elder): StepHandle & { view: React.ReactN
   };
   const save = () => {
     // Si escribió un contacto sin agregarlo, se guarda al continuar.
-    if (d.name.trim() || d.phone.trim()) return add();
+    if (d.name.trim() || splitPhone(d.phone).number.trim()) return add();
     clearDraft(`${elder.id}.contact`);
     return true;
   };
@@ -374,7 +381,7 @@ export function useContactsStep(elder: Elder): StepHandle & { view: React.ReactN
       )}
       <Field label={C.name} value={d.name} onChangeText={(v) => set({ name: v })} error={errors.name} autoCapitalize="words" icon="user" />
       <ChipList label={C.relation} values={d.relation ? [d.relation] : []} onChange={(v) => set({ relation: v.at(-1) ?? '' })} suggestions={C.relationSuggest} tone="lavender" />
-      <Field label={C.phone} value={d.phone} onChangeText={(v) => set({ phone: v })} error={errors.phone} hint={C.phoneHint} keyboardType="phone-pad" icon="phone" />
+      <PhoneField label={C.phone} value={d.phone} onChange={(phone) => set({ phone })} error={errors.phone} hint={C.phoneHint} />
       <Button label={C.add} icon="plus" variant="tonal" tone="lavender" onPress={add} />
     </View>
   );

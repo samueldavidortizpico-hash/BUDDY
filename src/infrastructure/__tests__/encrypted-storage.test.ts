@@ -105,7 +105,7 @@ it('el llavero no responde: es reintentable, no "clave perdida", y no toca nada 
   const s = createEncryptedStorage(base, { ...real, decrypt: (v) => (locked ? Promise.reject(new StorageOpenError('unavailable')) : real.decrypt(v)) });
   await expect(s.getItem('buddy.db')).rejects.toMatchObject({ kind: 'unavailable' });
   expect(base.data).toEqual(before);
-  await expect(s.setAside('buddy.db')).resolves.toBe(false); // solo se aparta con la clave perdida
+  await expect(s.setAside('buddy.db')).resolves.toBe(false); // no se sabe si el archivo está mal
   expect(base.data).toEqual(before);
   locked = false;
   expect(await s.getItem('buddy.db')).toBe(DATA);
@@ -130,6 +130,28 @@ describe('empezar de nuevo (setAside)', () => {
     expect(base.data.get('buddy.db.enc')).not.toContain('nuevo');
     expect(await s.getItem('buddy.db')).toBe('{"nuevo":1}');
     expect(await gcm(keys).decrypt(base.data.get('buddy.db.apartado.T.enc')!)).toBe(DATA);
+  });
+
+  it('archivo alterado: también se aparta, idéntico y sin borrarse, y lo nuevo se guarda cifrado con la misma clave', async () => {
+    const { base, keys, sealed } = await lostDb();
+    const raw = Buffer.from(sealed, 'base64');
+    raw[20] ^= 0xff;
+    const altered = raw.toString('base64');
+    base.data.set('buddy.db.enc', altered);
+    const s = createEncryptedStorage(base, gcm(keys));
+    await expect(s.getItem('buddy.db')).rejects.toMatchObject({ kind: 'tampered' });
+    expect(await s.setAside('buddy.db', 'T')).toBe(true);
+    expect([...base.data]).toEqual([['buddy.db.apartado.T.enc', altered]]);
+    await s.setItem('buddy.db', DATA);
+    expect(await createEncryptedStorage(base, gcm(keys)).getItem('buddy.db')).toBe(DATA);
+  });
+
+  it('descifra bien pero no es la base (JSON roto): se aparta, para que "Empezar de nuevo" no se quede sin efecto', async () => {
+    const base = memory();
+    const s = createEncryptedStorage(base, gcm(new Map()));
+    await s.setItem('buddy.db', '{roto');
+    expect(await s.setAside('buddy.db', 'T')).toBe(true);
+    expect([...base.data.keys()]).toEqual(['buddy.db.apartado.T.enc']);
   });
 
   it('si la clave reapareció, no aparta nada y abre los datos', async () => {
@@ -181,7 +203,7 @@ it('interrupción a mitad de migración: al reabrir se recupera sin pérdida', a
   const keys = new Map<string, Buffer>();
   // Falla después de escribir el cifrado y antes de borrar el original (se cae la app).
   const broken: TextStorage = { ...base, removeItem: async () => { throw new Error('[PRUEBA] corte'); } };
-  expect(await createEncryptedStorage(broken, gcm(keys)).getItem('buddy.db')).toBe(DATA);
+  await expect(createEncryptedStorage(broken, gcm(keys)).getItem('buddy.db')).rejects.toMatchObject({ kind: 'unavailable' });
   expect(base.data.get('buddy.db')).toBe(DATA);
   // Reapertura normal: lee lo cifrado o el original, y termina la migración.
   const s = createEncryptedStorage(base, gcm(keys));
@@ -189,14 +211,18 @@ it('interrupción a mitad de migración: al reabrir se recupera sin pérdida', a
   expect(base.data.has('buddy.db')).toBe(false);
 });
 
-it('reversión: si cifrar falla, sigue usando el original en claro', async () => {
+it('si cifrar falla al migrar: no abre, no escribe en claro, el original queda idéntico y al reintentar migra', async () => {
   const base = memory();
   base.data.set('buddy.db', DATA);
-  const failing: Cipher = { encrypt: async () => { throw new Error('[PRUEBA] sin cifrado'); }, decrypt: async () => '' };
-  const s = createEncryptedStorage(base, failing);
-  expect(await s.getItem('buddy.db')).toBe(DATA);
-  expect(s.health()).toBe('fallback');
+  const real = gcm(new Map());
+  let broken = true;
+  const s = createEncryptedStorage(base, { ...real, encrypt: (p, c) => (broken ? Promise.reject(new Error('[PRUEBA] sin cifrado')) : real.encrypt(p, c)) });
+  await expect(s.getItem('buddy.db')).rejects.toMatchObject({ kind: 'unavailable' });
   await s.setItem('buddy.db', '{"v":2}');
-  expect(base.data.get('buddy.db')).toBe('{"v":2}');
+  expect(base.data.get('buddy.db')).toBe(DATA);
+  expect([...base.data.values()].join()).not.toContain('"v":2');
   expect(base.data.has('buddy.db.enc')).toBe(false);
+  broken = false;
+  expect(await s.getItem('buddy.db')).toBe(DATA);
+  expect(base.data.has('buddy.db')).toBe(false);
 });

@@ -84,7 +84,7 @@ export interface HealthProvider {
   getSpO2(day: ISODate): Promise<HealthSample[] | Unavailable>;
 }
 
-const NEEDS_BUILD: Unavailable = { available: false, reason: 'Requiere la versión instalable de BUDDY (no funciona en Expo Go).' };
+const NEEDS_BUILD: Unavailable = { available: false, reason: 'BUDDY todavía no se conecta con relojes.' };
 
 function skeleton(platform: HealthProvider['platform']): HealthProvider {
   return {

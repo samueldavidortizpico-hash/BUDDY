@@ -1,7 +1,10 @@
 /**
  * Modo demostración (Ajustes > Avanzado, apagado por defecto). Crea UNA persona de ejemplo claramente marcada
  * "(demostración)" con una rutina mínima, y la borra al apagarlo. Nunca toca las personas reales.
+ *
+ * SOLO sin servidor: con servidor creaba una persona real, que ocupaba el cupo del plan (23-dic-2026).
  */
+import { FEATURES } from '@/config/features';
 import { spreadTimes } from '@/domain/time';
 import { db } from '@/infrastructure/local/db';
 import { toISODate } from '@/utils/dates';
@@ -12,7 +15,15 @@ import { currentUserId } from './session';
 
 const KEY = 'demoElderId';
 
+/** Con servidor: la demostración que quedó en este celular y nunca se envió se borra aquí. La enviada se borra en Mis personas. */
+export function dropUnsentDemo() {
+  const id = db.draft<string>(currentUserId(), KEY);
+  const demo = id ? db.get('elders', id) : undefined;
+  if (demo && !demo.remote) disableDemo();
+}
+
 export function enableDemo() {
+  if (FEATURES.serverData) return;
   const userId = currentUserId();
   if (db.draft<string>(userId, KEY)) return;
   const elder = elderActions.create({

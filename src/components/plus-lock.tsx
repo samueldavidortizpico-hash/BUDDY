@@ -24,7 +24,8 @@ export function PlusLock({ feature, label }: { feature: Feature; label?: string 
   const s = useStyles();
   const plan = PLANS[FEATURE_PLAN[feature]];
   const text = label ?? `Incluido en ${plan.name}`;
-  if (!FEATURES.paidPlans) return null;
+  // El reloj todavía no existe: no se ofrece como parte de un plan.
+  if (!FEATURES.paidPlans || (feature === 'watch' && !FEATURES.watch)) return null;
   return (
     <Card style={s.row} onPress={() => router.push(plansHref(feature))} accessibilityLabel={`${text}. Ver planes`}>
       <Icon name="lock" color={t.hc ? t.c.text : t.ink.lavender} />

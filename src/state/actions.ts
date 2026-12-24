@@ -43,7 +43,7 @@ function need(action: Permission, elderId?: string | null) {
 
 // ── Adulto mayor ─────────────────────────────────────────────
 
-export type ElderBasics = Pick<Elder, 'firstName' | 'lastName' | 'gender' | 'birthDate' | 'age' | 'weightKg' | 'heightCm' | 'relation' | 'relationOther' | 'phone'>;
+export type ElderBasics = Pick<Elder, 'firstName' | 'lastName' | 'gender' | 'birthDate' | 'age' | 'weightKg' | 'heightCm' | 'relation' | 'relationOther' | 'phone' | 'bio'>;
 
 export const elderActions = {
   create(basics: ElderBasics): Elder {

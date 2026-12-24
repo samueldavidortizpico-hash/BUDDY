@@ -36,7 +36,7 @@ export type AssistantAction =
       /** Fuente de los datos que se completaron desde el registro (trazabilidad). */
       verified?: { source: string; id?: string; date: string } | null;
     }
-  | { type: 'update_medication'; match: string; times: ClockTime[] | null; doseAmount: number | null }
+  | { type: 'update_medication'; match: string; times: ClockTime[] | null }
   | { type: 'remove_medication'; match: string }
   | { type: 'update_stock'; match: string; units: number; mode: 'add' | 'set'; /** true = las unidades son cajas o frascos. */ boxes?: boolean }
   | { type: 'set_water_goal'; glasses: number; times: ClockTime[] }
@@ -169,7 +169,7 @@ export const TOOL_SCHEMAS: Record<ActionType, { description: string; parameters:
       },
     },
   },
-  update_medication: { description: 'Cambia horas o dosis de un medicamento existente.', parameters: { type: 'object', required: ['match'], properties: { match: { type: 'string' }, times: { type: ['array', 'null'], items: time }, doseAmount: { type: ['number', 'null'] } } } },
+  update_medication: { description: 'Cambia las horas de un medicamento existente. Nunca la dosis.', parameters: { type: 'object', required: ['match'], properties: { match: { type: 'string' }, times: { type: ['array', 'null'], items: time } } } },
   remove_medication: { description: 'Elimina un medicamento (pide confirmación).', parameters: { type: 'object', required: ['match'], properties: { match: { type: 'string' } } } },
   update_stock: { description: 'Suma una compra o fija las existencias.', parameters: { type: 'object', required: ['match', 'units', 'mode'], properties: { match: { type: 'string' }, units: { type: 'number' }, mode: { enum: ['add', 'set'] } } } },
   set_water_goal: { description: 'Meta de vasos de agua al día y sus horas.', parameters: { type: 'object', required: ['glasses'], properties: { glasses: { type: 'integer', minimum: 1, maximum: 14 }, times: { type: 'array', items: time } } } },

@@ -95,7 +95,7 @@ describe('consentimiento', () => {
     reply(200, { ...granted, status: 'NONE', textVersion: null, grantedAt: null });
     await expect(consents.getConsent('CARE_DATA')).resolves.toMatchObject({ status: 'NONE' });
     reply(200, granted);
-    await expect(consents.grantConsent('CARE_DATA', 'v1')).resolves.toEqual(granted);
+    await expect(consents.grantConsent('CARE_DATA', { textVersion: 'v1' })).resolves.toEqual(granted);
     expect(sent()).toMatchObject({ route: 'PUT /me/consents/CARE_DATA', body: { textVersion: 'v1' } });
     reply(204);
     await expect(consents.revokeConsent('CARE_DATA')).resolves.toBeUndefined();
@@ -104,7 +104,7 @@ describe('consentimiento', () => {
 
   it('un cuidador no puede darlo por el adulto mayor', async () => {
     refuse(403, 'ROLE_NOT_ALLOWED');
-    await expect(consents.grantConsent('CARE_DATA', 'v1')).rejects.toMatchObject({ code: 'ROLE_NOT_ALLOWED' });
+    await expect(consents.grantConsent('CARE_DATA', { textVersion: 'v1' })).rejects.toMatchObject({ code: 'ROLE_NOT_ALLOWED' });
   });
 
   it('un estado que no se entiende es un error, nunca un "sí"', async () => {

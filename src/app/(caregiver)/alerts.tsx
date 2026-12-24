@@ -10,10 +10,12 @@ import { Icon } from '@/components/icon';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { EmptyState } from '@/components/states';
+import { FEATURES } from '@/config/features';
+import { PushPermissionCard, ServerAlerts } from '@/features/care/server-alerts';
 import { FeedCard } from '@/features/feed/feed-card';
 import { strings } from '@/i18n';
 import { alertActions } from '@/state/care';
-import { useRecords } from '@/state/data';
+import { useActiveElder, useRecords } from '@/state/data';
 import { feedActions, useFeed } from '@/state/feed';
 import { spacing } from '@/theme';
 import { makeStyles, useTheme } from '@/theme/provider';
@@ -31,7 +33,11 @@ export default function Alerts() {
   const t = useTheme();
   const s = useStyles();
   const [tab, setTab] = useState<Tab>('all');
-  const { items } = useFeed();
+  const { items: all } = useFeed();
+  const elder = useActiveElder();
+  // Modo servidor: las alertas las da el servidor (a tiempo, aunque las apps estén cerradas). Aquí solo quedan las recomendaciones.
+  const server = FEATURES.serverData && !!elder?.remote;
+  const items = server ? all.filter((f) => f.kind !== 'alert') : all;
   const attended = useRecords('alerts')
     .filter((a) => a.status === 'attended')
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -60,6 +66,8 @@ export default function Alerts() {
         ]}
       />
       <View style={s.list}>
+        {server ? <PushPermissionCard /> : null}
+        {server && elder && (tab === 'all' || tab === 'alert') ? <ServerAlerts elderId={elder.id} /> : null}
         {tab === 'attended' ? (
           attended.length ? (
             attended.map((a) => (

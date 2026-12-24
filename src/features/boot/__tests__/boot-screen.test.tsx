@@ -37,12 +37,24 @@ describe('la base no abre: cada causa con su mensaje y su salida, sin esperar 15
     return { onStartOver, onRetry };
   };
 
-  it.each(['tampered', 'unavailable'] as const)('%s: explica y deja reintentar, sin ofrecer empezar de nuevo', async (kind) => {
-    const { onRetry } = await open(kind);
-    expect(screen.getByText(FAIL_TEXT[kind])).toBeTruthy();
+  it('unavailable: explica y deja reintentar, sin ofrecer empezar de nuevo', async () => {
+    const { onRetry } = await open('unavailable');
+    expect(screen.getByText(FAIL_TEXT.unavailable)).toBeTruthy();
     expect(screen.queryByRole('button', { name: START_OVER.action })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('datos alterados: deja reintentar y también empezar de nuevo, con la misma confirmación', async () => {
+    const { onRetry, onStartOver } = await open('tampered');
+    expect(screen.getByText(FAIL_TEXT.tampered)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.action }));
+    for (const line of START_OVER.body) expect(screen.getByText(line)).toBeTruthy();
+    expect(onStartOver).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: START_OVER.confirm }));
+    expect(onStartOver).toHaveBeenCalledTimes(1);
   });
 
   it('clave perdida: no ofrece reintentar; empezar de nuevo pide confirmación y se puede volver', async () => {

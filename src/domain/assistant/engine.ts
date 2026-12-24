@@ -3,6 +3,7 @@
  * imprescindible, lo pregunta con respuestas rápidas en lugar de inventarlo. Nunca propone dosis: repite las del cuidador.
  * RemoteAssistantEngine: esqueleto para una Edge Function con LLM (Fase 6) que devuelva las mismas acciones.
  */
+import { howTo } from './help';
 import { spreadTimes } from '../time';
 import type { ActivityKind, MealKind, MedForm, Weekday } from '../types';
 import { normalizeText } from '../validation';
@@ -33,6 +34,9 @@ export const EXAMPLES = [
 ];
 
 const EMERGENCY = /\bes una emergencia\b|\buna urgencia\b|\bdolor (de|en el) pecho\b|\bse (cayo|callo)\b|\bcaida\b|\bno respira\b|\bdesmay|\binconsciente\b|\bhacerse dano\b|\bquitarse la vida\b|\bsuicid|\bconvulsion|\bsangra mucho\b|\bse ahoga\b/;
+/** "súbele la dosis", "cámbiale la dosis a 2", "que tome media en vez de una". */
+const DOSE_CHANGE = /\b(sub[ei]\w*|baj[ae]\w*|aument\w*|disminuy\w*|reduc\w*|dobl[ae]\w*|duplic\w*|cambi\w*|ajust\w*|modific\w*)\b.*\b(dosis|miligramos|mg)\b|\ben vez de (una|dos|media|\d)/;
+export const NO_DOSE_CHANGE = 'No cambio dosis desde el chat. Si su médico la cambió, hazlo tú en la ficha del medicamento: Rutina, Medicamentos, toca el medicamento y "Editar".';
 const MED_WORDS = /\b(pastillas?|tabletas?|capsulas?|medicamentos?|medicinas?|jarabe|gotas|grageas?|comprimidos?|pildoras?|inyeccion|crema|parche|\d+\s*(mg|mcg|ml|ui))\b/;
 const ADD_VERBS = /^(ponle|ponerle|pon|agrega|agregale|agregar|anade|anadele|dale|darle|programa|programale|registra|registrale|configura|configurale|anota|anotale|agenda|agendale|crea|creale|apunta|apuntale)\b/;
 /** Verbos que se corrigen si vienen mal escritos ("agraga", "progama", "ponlee"). */
@@ -188,7 +192,11 @@ export function interpretText(raw: string, ctx: AssistantContext): Interpretatio
   if (/^(quien eres|que eres|como te llamas)\b/.test(t)) return { actions, missing, reply: `Soy BUDDY. Te ayudo con la rutina de ${ctx.elderName} y te cuento cómo va su día con lo que está registrado.`, understood: true };
   if (/^(como estas|como vas|que tal estas|que tal)$/.test(t)) return { actions, missing, reply: `¡Muy bien, gracias! ¿Te cuento cómo va el día de ${ctx.elderName}?`, understood: true };
 
-  // 1b. Ayuda: el menú de acciones.
+  // 1b. Cómo usar la app y ayuda. Va antes que las órdenes: "¿cómo cambio la alarma?" no pide cambiarla.
+  const how = howTo(t);
+  if (how) return { actions, missing, reply: how, understood: true };
+  // Cambiar una dosis nunca se hace por chat: un error de lectura sería peligroso (buddy-medical-safety).
+  if (DOSE_CHANGE.test(t)) return { actions, missing, reply: NO_DOSE_CHANGE, understood: true };
   if (HELP.test(t)) return { actions: [{ type: 'show_menu' }], missing, reply: null, understood: true };
 
   // 1c. "¿Para qué sirve el losartán?", "¿qué es el dolex?": información verificada (nunca de memoria).
@@ -233,9 +241,9 @@ export function interpretText(raw: string, ctx: AssistantContext): Interpretatio
     if (phones.length && contact) return { actions: [{ type: 'update_emergency_contact', match: contact, phone: phones[0].phone }], missing, reply: null, understood: true };
     const match = findName(t, ctx.medicationNames);
     const times = parseTimes(t);
-    const dose = parseDoseAmount(t);
+    if (match && !times.length && parseDoseAmount(t)) return { actions, missing, reply: NO_DOSE_CHANGE, understood: true };
     if (match || times.length) {
-      actions.push({ type: 'update_medication', match: match ?? '', times: times.length ? times : null, doseAmount: dose });
+      actions.push({ type: 'update_medication', match: match ?? '', times: times.length ? times : null });
       if (!match) missing.push({ actionIndex: 0, field: 'match', question: '¿Qué medicamento quieres cambiar?', quickReplies: ctx.medicationNames.slice(0, 4), optional: false });
       return { actions, missing, reply: null, understood: true };
     }

@@ -2,6 +2,7 @@
  * Casos de uso del cuidado diario: medicamentos, tomas, existencias, avisos y respuestas del adulto mayor.
  * Los avisos son idempotentes: no se repite uno pendiente del mismo tipo para el mismo registro.
  */
+import { FEATURES } from '@/config/features';
 import { reviewMedication, type ReviewFinding } from '@/domain/review';
 import { displayStatus, dueForReview, escalationOf, missingDoses, snoozeTarget, timesOn } from '@/domain/schedule';
 import { afterDose, afterPurchase, estimateStock } from '@/domain/stock';
@@ -12,7 +13,7 @@ import type { HeartbeatKind, NotificationPermission } from '@/domain/verificatio
 import { db } from '@/infrastructure/local/db';
 import { createLocalHeartbeats } from '@/infrastructure/local/heartbeats';
 import { strings } from '@/i18n';
-import { cancelDoseNotifications } from '@/infrastructure/notifications';
+import { cancelDoseNotifications, silenceServerDose } from '@/infrastructure/notifications';
 import { atClock, formatClock, toClock, toISODate } from '@/utils/dates';
 
 import { actor, activeElderId } from './actions';
@@ -172,7 +173,8 @@ export const medicationActions = {
  * corrección). A 0 hay un aviso adicional ("agotado").
  */
 function checkStock(med: Medication) {
-  if (!med.elderId) return;
+  // Modo servidor: el aviso de existencias bajas lo da el servidor (`LOW_STOCK`), a la hora que toca y una sola vez.
+  if (!med.elderId || FEATURES.serverData) return;
   const est = estimateStock(med, toISODate(new Date()));
   db.list('alerts', med.ownerUserId, med.elderId)
     .filter(a => a.refId === med.id && a.status === 'pending' && ((a.kind === 'stock_out' && est.level !== 'out') || (a.kind === 'stock_low' && (est.level === 'ok' || est.level === 'none'))))
@@ -206,7 +208,9 @@ function closeDoseAlerts(dose: DoseEvent) {
 function recordCancellationFailure(elderId: string | null) {
   if (elderId) db.setDraft(currentUserId(), `doseSafety.cancellationFailed.${elderId}`, true);
 }
-function cancelNotices(dose: DoseEvent) {
+/** `answered: false` = la pospuso: calla lo que suena y deja los timbres que faltan. */
+function cancelNotices(dose: DoseEvent, answered = true) {
+  if (FEATURES.serverData) return void silenceServerDose(dose.id, answered).catch(() => recordCancellationFailure(dose.elderId));
   void cancelDoseNotifications(dose.medicationId, dose.date, dose.time).catch(() => recordCancellationFailure(dose.elderId));
 }
 function cancelDose(dose: DoseEvent, by: Role, patch: Partial<DoseEvent> = {}) {
@@ -216,6 +220,8 @@ function cancelDose(dose: DoseEvent, by: Role, patch: Partial<DoseEvent> = {}) {
 }
 /** Delta real, no dosis teórica: si había 0.25 y se descuentan hasta 0, solo se devuelven 0.25. */
 function reconcileStock(dose: DoseEvent, taken: boolean): number | null {
+  // Modo servidor: el servidor descuenta cada toma confirmada; descontar aquí también la restaría dos veces.
+  if (FEATURES.serverData) return null;
   const med = db.get('medications', dose.medicationId);
   if (!med || med.unitsOnHand === null) return taken ? dose.stockApplied ?? null : null;
   let applied = dose.stockApplied ?? null;
@@ -250,8 +256,9 @@ function answerDose(doseId: string, status: 'taken' | 'skipped') {
 }
 
 export const doseActions = {
-  /** Crea las tomas de hoy que falten para la persona. */
+  /** Crea las tomas de hoy que falten para la persona. En modo servidor las crea el servidor (`src/sync`). */
   sync(elderId: string, now: Date) {
+    if (FEATURES.serverData) return;
     const userId = currentUserId();
     const date = toISODate(now);
     const meds = db.list('medications', userId, elderId);
@@ -271,7 +278,7 @@ export const doseActions = {
     const by = actingRole(dose.elderId);
     if (by === 'elder' && dose.elderId) beat(dose.elderId, 'answer');
     closeDoseAlerts(dose);
-    cancelNotices(dose);
+    cancelNotices(dose, false);
     return writeDose(dose, { status: 'snoozed', snoozedTo: snoozeTarget(new Date()), snoozeCount: dose.snoozeCount + 1, answeredBy: by, respondedAt: new Date().toISOString() }, 'snooze', by);
   },
   skip(doseId: string) {
@@ -335,13 +342,14 @@ export const elderAnswers = {
     if (prev) return db.update('activityLogs', prev.id, { done });
     return db.insert('activityLogs', { activityId, date, done }, actor(id));
   },
-  checkin(patch: { mood?: Answer3; sleep?: Answer3; unwell?: boolean }, elderId?: string) {
+  checkin(patch: { mood?: Answer3; sleep?: Answer3; unwell?: boolean; ate?: boolean; wantsCall?: boolean }, elderId?: string) {
     const id = elderOrActive(elderId);
     beat(id, 'checkin');
     const date = toISODate(new Date());
     const prev = db.list('checkins', currentUserId(), id).find((c) => c.date === date);
     const rec = prev ? db.update('checkins', prev.id, patch)! : db.insert('checkins', { date, mood: null, sleep: null, unwell: null, ...patch }, actor(id));
-    if (patch.unwell === true || patch.mood === 'bad') {
+    // Modo servidor: quien avisa es el servidor, y solo si pidió que lo llamen (`CALL`); aquí no se inventa otra alerta.
+    if (!FEATURES.serverData && (patch.unwell === true || patch.mood === 'bad')) {
       const elder = db.get('elders', id);
       alertActions.raise('checkin_unwell', `${elder?.firstName ?? 'Tu familiar'} respondió en el chequeo que no se siente bien.`, rec.id, id);
     }

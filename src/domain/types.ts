@@ -24,6 +24,34 @@ export interface SyncMeta {
   syncStatus: SyncStatus;
   /** Versión del registro (sube en cada cambio): base de la resolución de conflictos del SyncEngine. */
   version?: number;
+  /** Ya existe en el servidor (modo servidor, `src/sync`). Lo escribe solo la sincronización. */
+  remote?: RemoteRef;
+}
+
+/** Versiones que dio el servidor: se devuelven al escribir para que detecte cambios de otra persona (`VERSION_CONFLICT`). */
+export interface RemoteRef {
+  version: number;
+  /** Medicamentos: su horario en el servidor (uno por medicamento). */
+  schedId?: string;
+  schedVersion?: number;
+  /** Medicamentos: existencias en el servidor (contrato 0.15.0). `stockQty` es la última cantidad que se sabe igual allá. */
+  stockVersion?: number;
+  stockQty?: number | null;
+  /** Medicamentos: con cuántos días de anticipación avisa el servidor. */
+  stockAlertDays?: number;
+  /** Medicamentos: horarios de más en el servidor. La app los muestra juntos y, al guardar, deja uno solo. */
+  extraSchedIds?: string[];
+  /** Personas: la hora del chequeo que tiene el servidor (se envía solo si aquí se cambió). */
+  checkinTime?: ClockTime | null;
+  /** Personas: desde cuándo se borrará, si se pidió. */
+  deletionAt?: string | null;
+  /** Personas (1.1.0): cómo suena su alarma. Ausente = el servidor todavía no lo guarda. */
+  alarmProfile?: { preset: 'NORMAL' | 'SUAVE' | 'INSISTENTE' | 'CUSTOM' | null; rings: { ringMin: number; pauseMin: number }[]; caregiverNoticeMin: number };
+  /** Personas (1.1.0): si se puede usar IA. */
+  ai?: { available: boolean; enabled: boolean; consent: 'NONE' | 'GRANTED' | 'REVOKED' | null };
+  /** Medicamentos (1.1.0): cuándo se subió su foto al servidor (`null` = no hay) y qué foto de este celular es la misma. */
+  photoAt?: string | null;
+  photoSent?: string | null;
 }
 
 /** V4.3: `nurse` = enfermera o cuidadora invitada por el administrador (plan Salud). */
@@ -90,6 +118,8 @@ export interface Elder extends SyncMeta {
   relationOther: string;
   /** Celular del adulto mayor (opcional): para llamarlo desde las alertas y recomendaciones de BUDDY. */
   phone?: string;
+  /** Quién es, en palabras de su familia: gustos, cómo le gusta que le hablen. No viaja al servidor. */
+  bio?: string;
   allergies: string[];
   conditions: string[];
   /** Contraindicaciones o cosas que debe evitar (texto del cuidador). */
@@ -299,6 +329,9 @@ export interface CheckinAnswer extends SyncMeta {
   sleep: Answer3 | null;
   /** ¿Tiene algún malestar? */
   unwell: boolean | null;
+  /** Modo servidor (contrato, preguntas versión 1): ¿ya comiste algo? y ¿quieres que te llamen? Ahí no se pregunta por el sueño. */
+  ate?: boolean | null;
+  wantsCall?: boolean | null;
   /** Respuestas exactas de automatizaciones, además de las métricas diarias ya normalizadas. */
   /** `waterEntryId`: el vaso que esa respuesta sumó (para no sumarlo dos veces ni dejarlo si la respuesta cambia). */
   automationAnswers?: Record<string, { answer: string; respondedAt: Timestamp; waterEntryId?: string }>;

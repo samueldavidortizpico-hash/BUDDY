@@ -2,6 +2,155 @@
 
 Entorno **dev** con datos de prueba `[PRUEBA]` solamente. Contrato completo: [openapi.yaml](openapi.yaml).
 
+## Para la app
+
+**Contrato 0.23.0, versión `ae5628e`: desplegado en dev el 2026-12-20.** Las 48 rutas están activas: ninguna responde ya `404` por falta de despliegue. Guía para la app: [contrato-para-app.md](contrato-para-app.md).
+Probado en dev con envío simulado: 246 de 247 comprobaciones de humo (detalle en `cambios-aws.md`, 2026-12-20). Falta ver el aviso de ayuda con nombre en un celular de verdad.
+**Nuevo en 0.22.0: tope de 120 peticiones por minuto y cuenta.** `429 THROTTLED` trae `Retry-After` en segundos: esperar eso y repetir. Pedir ayuda, confirmar una toma y el latido no tienen ese tope.
+Al volver la red, conviene releer **una vez al final** y no después de cada cambio.
+Solo añade: lo que la app ya usaba no cambia. Detalle de la ayuda en [Ayuda y alertas](#ayuda-y-alertas-etapa-3-contrato-0100).
+
+| Ruta | Quién | Petición | Respuesta `200` (resumida) |
+|---|---|---|---|
+| `POST /me/help` | Adulto mayor | Sin cuerpo. Cabecera `Idempotency-Key: <UUID>`, uno por pulsación | `{ "alertId": "mj5x…", "merged": false, "notice": "SENT", "notifiedPeople": 3, "simulated": true }` |
+| `GET /elders/{elderId}/alerts` | ADMIN, FAMILY, NURSE | — | `{ "alerts": [ { "alertId": "mj5x…-u", "kind": "UNCONFIRMED", "state": "OPEN", "dueAt": "…", "pendingDoses": 1, "openedAt": "…", "seenBy": [], "ackedBy": null } ] }` |
+| `PUT /me/checkins/{yyyy-mm-dd}` (0.11.0) | Adulto mayor | `{ "answers": { "q1": "GOOD", "q2": "YES", "q3": "NO" } }`. Solo hoy o ayer, día local suyo | `{ "date": "2026-12-15", "answers": { … }, "questionsVersion": 1, "receivedAt": "…" }` |
+| `GET /elders/{elderId}/checkins?from=&to=` (0.11.0) | Adulto mayor; ADMIN, FAMILY, NURSE con consentimiento | Máximo 31 días | `{ "timeZone": "America/Bogota", "today": "2026-12-15", "checkins": [ … ] }`. Un día sin responder no aparece |
+| `PUT /me/heartbeat` (0.12.0) | Adulto mayor | `{ "deviceId": "<el de PUT /devices>", "notifPermission": "GRANTED" }` o `"DENIED"` | `204`, sin cuerpo |
+| `PUT /elders/{elderId}/alerts/{alertId}` | ADMIN, FAMILY, NURSE | `{ "status": "SEEN" }` o `{ "status": "ACKED" }` | La misma alerta, con `"state": "ACKED"` y `"ackedBy": { "userId", "displayName", "linkRole", "at" }` |
+
+**No hay códigos de error nuevos:** todas usan los que la app ya conoce. Lo nuevo es `notice`, que llega con `200`.
+
+| Respuesta | Dónde | Qué hace la app |
+|---|---|---|
+| `200`, `notice: SENT` | ayuda | "Aviso enviado a N personas". Nunca "recibido" ni "ya vienen" |
+| `200`, `notice: PENDING` | ayuda | El envío falló y se reintenta. Ofrecer llamar por teléfono |
+| `200`, `notice: NO_DEVICES` | ayuda | Nadie tiene un celular registrado. Ofrecer llamar |
+| `200`, `notice: NO_CONSENT` | ayuda | Quedó registrada, pero no se avisa a nadie. Ofrecer llamar, y aceptar el consentimiento |
+| `400 INVALID_BODY` | marcar | Error de la app: `status` solo admite `SEEN` o `ACKED`. No reintentar |
+| `401` | todas | Renovar el token y repetir una vez |
+| `403 CONSENT_PENDING` | alertas | Decir que falta que el adulto mayor acepte compartir sus datos. Vaciar las alertas guardadas en el celular |
+| `403 ROLE_NOT_ALLOWED` | ayuda | Es una cuenta de cuidador, o el cliente equivocado: ocultar el botón |
+| `404 NOT_FOUND` | alertas | Ya no hay vínculo, o la alerta no existe. Volver a `GET /me` y quitar a esa persona si no aparece |
+| `409 CONFLICT`, `429`, `5xx` o sin red | todas | Reintentar con espera. En la ayuda, con el **mismo** `Idempotency-Key`, y ofrecer llamar sin esperar al reintento |
+
+**Chequeo diario (contrato 0.11.0, versión `560c36f`, en dev desde el 2026-12-15 y en verde):**
+
+- `q1` "¿Cómo te sientes hoy?": `GOOD` Bien, `FAIR` Regular, `BAD` Mal. `q2` "¿Ya comiste algo?": `YES` Sí, `NOT_YET` Todavía no. `q3` "¿Quieres que te
+  llamen?": `YES` o `NO`. Se muestran tal cual, sin puntajes, colores de gravedad ni consejos.
+- `q3: YES` abre una alerta `kind: CALL` (una por día, con `checkinDate`) y avisa al ADMIN. Las demás respuestas no avisan a nadie.
+- Sin red: guardar la respuesta con su fecha y reintentar. Si ya pasó más de un día, llega `400 INVALID_BODY`: descartarla.
+- **Recordatorio:** el ADMIN fija `checkinTime` ("09:30", o `null` para apagarlo) con `PUT /elders/{elderId}/profile`; el celular del adulto mayor lo lee en
+  `GET /me` y programa un aviso local. No sale ningún push.
+
+**Latido (contrato 0.12.0 a 0.14.0, versión `66df609`, en dev desde el 2026-12-15 y en verde):**
+
+- Lo envía la app del adulto mayor al iniciar sesión, al abrirse, al volver a primer plano y **cada 6 horas** en segundo plano (sin garantía: lo decide el
+  sistema). Si el permiso de avisos no se ha pedido o está apagado, `DENIED`. Sin ubicación ni batería: con un campo de más, `400`.
+- Registrar primero el celular con `PUT /devices/{deviceId}`: el latido de uno que no sea el activo da `204`, pero no cuenta.
+- `GET /elders/{elderId}` añade, **solo para el ADMIN**: `lastSeenAt` y `notifPermission` (con consentimiento), y `sessionExpiresAt` (siempre).
+
+**Tipos de alerta.** En la pantalla de bloqueo, todos salen con el mismo texto genérico. Este es el texto propuesto dentro de la app:
+
+| `kind` | Quién la ve y a quién avisa | Dentro de la app |
+|---|---|---|
+| `UNCONFIRMED`, `HELP` | Como en la 0.10.0 | Como en la 0.10.0 |
+| `CALL` | La ven los tres; avisa al ADMIN | "Pidió que lo llamen" |
+| `PERMISSION` | La ven los tres; avisa al ADMIN, una vez por cambio | "Su celular tiene apagadas las notificaciones: no sonará ningún recordatorio" |
+| `SILENCE` (`lastSeenAt`) | La ven los tres; avisa al ADMIN a las 24 h y, si en 60 min nadie la atiende, a FAMILY y NURSE. De 22:00 a 07:00 espera a las 07:00 | "El celular no se comunica desde ayer a las 18:40". **Nunca** decir que a la persona le pasó algo |
+| `SESSION_EXPIRING` (`sessionExpiresAt`) | Solo el ADMIN, 30, 7 y 1 día antes, también sin consentimiento | "La sesión de su celular vence el 15 de diciembre. Vuelve a iniciarla con una contraseña temporal" |
+
+- **`DEVICE_LOST` (contrato 0.20.0):** solo el ADMIN, una vez. El único celular del adulto mayor ya no admite avisos, casi siempre porque se desinstaló la app. Texto propuesto: "Su
+  celular ya no recibe avisos. Abre BUDDY en su teléfono". `GET /elders/{elderId}` trae entonces `activeDevice: null`. Al registrar un celular queda `RESOLVED`.
+- `state: RESOLVED` si ya no hace falta: volvió a comunicarse, encendió las notificaciones o inició sesión otra vez.
+- Sin consentimiento, `GET /elders/{elderId}/alerts` sigue dando `403`, también al ADMIN. El aviso de la sesión le llega igual: mostrarle
+  `sessionExpiresAt` de `GET /elders/{elderId}`.
+
+**Contacto de confianza (contrato 0.21.0).** Una persona de fuera de la app: la escribe el ADMIN y la acepta el adulto mayor. Nadie más la ve (`404`).
+
+| Ruta | Quién | Petición | Respuesta |
+|---|---|---|---|
+| `GET /elders/{elderId}/trusted-contact` | ADMIN y adulto mayor | — | `{ "contact": null }` o `{ "contact": { "contactId": "…", "name": "…", "phone": "+57…", "version": 1, "updatedAt": "…", "consent": "PENDING" } }` |
+| `PUT /elders/{elderId}/trusted-contact` | ADMIN | `{ "name": "…", "phone": "+57…", "version": 1 }`. Al crear, sin `version` | Como el `GET` |
+| `DELETE /elders/{elderId}/trusted-contact` | ADMIN | — | `204` |
+| `PUT /me/consents/TRUSTED_CONTACT` | Adulto mayor | `{ "textVersion": "…", "contactId": "<el que vio>" }` | `200`; `409 VERSION_CONFLICT` si el ADMIN lo cambió: volver a leerlo y mostrarlo |
+| `DELETE /me/consents/TRUSTED_CONTACT` | Adulto mayor | — | `204` |
+
+- Cambiar el nombre o el teléfono lo devuelve a `PENDING`: el adulto mayor lo acepta otra vez.
+- **A ese contacto todavía no se le avisa.** A los 5 min de una ayuda sin atender se registra un aviso simulado. La app no debe prometer que se le llamará.
+
+**Existencias (contrato 0.15.0), citas y resumen del día (0.16.0). Plan PLUS o más del ADMIN; si no, `403 PLAN_REQUIRED`:**
+
+| Ruta | Quién | Petición | Respuesta `200` (resumida) |
+|---|---|---|---|
+| `PUT /elders/{elderId}/medications/{medId}/stock` | ADMIN | `{ "quantity": 30, "alertDays": 5, "version": 2 }`. La primera vez, sin `version`. `quantity: null` deja de contar (`204`) | `{ "quantity": 30, "alertDays": 5, "countedAt": "…", "version": 3 }` |
+| `GET /elders/{elderId}/medications` (añade `stock`) | Como antes | — | Cada medicamento que se cuenta trae `"stock": { "quantity": 29, "alertDays": 5, "daysLeft": 14, "countedAt": "…", "version": 4 }` |
+| `GET /elders/{elderId}/appointments` | ADMIN; los demás y el adulto mayor, con consentimiento | — | `{ "timeZone": "…", "today": "…", "appointments": [ { "apptId": "…", "title": "…", "localDate": "2026-12-20", "localTime": "10:00", "reminderMin": 60, "startsAt": "…", "version": 1 } ] }` |
+| `PUT /elders/{elderId}/appointments/{apptId}` | ADMIN | `{ "title": "…", "localDate": "2026-12-20", "localTime": "10:00", "place": "…", "notes": "…", "reminderMin": 60 }` (`null` = sin recordatorio) | La cita |
+| `DELETE /elders/{elderId}/appointments/{apptId}` | ADMIN | — | `204` |
+| `GET /elders/{elderId}/summary?date=YYYY-MM-DD` | ADMIN con consentimiento | Hoy si falta `date`; hasta 90 días atrás | `{ "date": "…", "doses": { "total": 4, "taken": 2, "skipped": 0, "unconfirmed": 1, "upcoming": 1 }, "checkin": { … }, "lastSeenAt": "…" }` |
+
+- **Existencias:** `quantity` va en la unidad de la dosis (`doseUnit`). Cada toma marcada la baja sola; deshacerla la devuelve. Por eso `version` cambia a
+  menudo: con `409 VERSION_CONFLICT`, releer la lista y volver a mostrar la cantidad. Una toma marcada sin red antes de la última cuenta no descuenta.
+- `daysLeft: null` = pausado o sin horarios vigentes. Texto propuesto: "Alcanza para 14 días". No decir "compre" ni cuánto.
+- **Alerta nueva `LOW_STOCK`**, solo para el ADMIN, a las 09:00 del adulto mayor: "Quedan pocas existencias" y los medicamentos de `medIds`. Queda `RESOLVED` cuando
+  vuelve a contar. Avisa una vez por cuenta.
+- **Citas:** la app genera el UUID, como en los medicamentos, con las mismas reglas de `version`. El aviso lo envía el servidor al adulto mayor y al ADMIN
+  (`type: APPOINTMENT`, con `apptId`): no programar otro local. En dev es simulado: no llega a ningún celular.
+- **Resumen:** `unconfirmed` se muestra "sin confirmar", nunca "no se la tomó". Texto propuesto: "2 de 4 confirmadas, 1 sin confirmar". Sin colores de gravedad.
+
+**Plan de la cuenta (contrato 0.18.0). `GET /me/entitlements`:**
+
+`{ "plan": "PLUS", "validUntil": "2027-01-15T00:00:00.000Z", "features": { "reminders": true, "stock_control": true, "nurse": false, … } }`
+
+- Sirve para decidir qué mostrar. El servidor lo vuelve a comprobar en cada ruta: ante `403 PLAN_REQUIRED`, volver a leerlo.
+- `reminders`, `confirm`, `help_button` y `unconfirmed_alert` son siempre `true`: nunca esconderlas ni ofrecer un plan al usarlas.
+- El plan que cuenta es el del ADMIN del adulto mayor. A FAMILY y NURSE la respuesta les da su propio plan, que no cambia lo que ven de esa persona.
+- El adulto mayor recibe el plan de su ADMIN, sin `validUntil`. No mostrarle precios ni ofertas.
+- Todavía no se puede comprar: no hay pagos conectados.
+- **`limits` (contrato 0.19.0):** `{ "elders": 3, "family": 5, "nurses": 2 }`. Adultos mayores por cuenta; familiares y enfermeras por adulto mayor. No copiar los números en la app: pueden cambiar.
+- **`409 PLAN_LIMIT_REACHED`** al crear un adulto mayor o una invitación: el plan sí incluye la función, pero ya llegó a su tope. Las invitaciones sin canjear cuentan; revocar una libera el sitio.
+
+**Nombre en el aviso de ayuda (contrato 0.19.0). `helpFirstName` en `PUT /elders/{elderId}/profile`, solo el ADMIN:**
+
+- Con `"Luis"`, el aviso dice "Luis te pide ayuda en BUDDY". Con `null`, como nace, "Te piden ayuda en BUDDY". Ningún otro aviso lleva nombre.
+- Solo letras, espacios, guion y apóstrofo; máximo 20. Cifras, corchetes o emoji: `400`. Se puede proponer la primera palabra del nombre, pero que el ADMIN la revise ("Don Luis").
+- Advertirle de que se verá en la pantalla bloqueada de todos los cuidadores. El valor actual viene en `GET /elders/{elderId}`, solo para el ADMIN.
+
+**Borrar la cuenta y exportar los datos (contrato 0.17.0). Todos los planes:**
+
+| Ruta | Quién | Respuesta |
+|---|---|---|
+| `DELETE /me` | Cuidador o adulto mayor | `200 { "deletionAt": "2026-12-22T15:00:00.000Z" }`. Si es ADMIN de alguien, `409 PRIMARY_OF_ELDER` |
+| `DELETE /me/deletion` | Cuidador o adulto mayor | `204`: cancelado |
+| `DELETE /elders/{elderId}` | ADMIN | `200 { "deletionAt": "…" }` |
+| `DELETE /elders/{elderId}/deletion` | ADMIN | `204`: cancelado. `403 ROLE_NOT_ALLOWED` si lo pidió la propia persona |
+| `GET /me/export` | Cuidador o adulto mayor | Archivo JSON. Máximo 3 al día; después, `429` |
+| `GET /elders/{elderId}/export` | ADMIN con consentimiento | Archivo JSON, con el mismo límite |
+
+- **Plazo de 7 días.** Hasta `deletionAt` todo sigue igual, también los avisos, y se puede cancelar. `GET /me` y `GET /elders/{elderId}` traen `deletionAt` (`null` si
+  no hay nada pendiente): mostrarlo siempre, con el botón de cancelar a quien pueda.
+- **`PRIMARY_OF_ELDER`:** ofrecer las dos salidas: traspasar (`PUT /elders/{elderId}/primary`) o borrar también a la persona que cuida. No reintentar.
+- **El adulto mayor** puede pedir el borrado de su cuenta y cancelar el que pidió su ADMIN. Si su ADMIN lo pidió, mostrárselo al abrir la app.
+- **Antes de confirmar el borrado del adulto mayor,** pedir doble confirmación y decir que perderá los recordatorios y que no se puede deshacer después de la fecha.
+- **Al borrar una cuenta con suscripción,** decir que eso no la cancela en la tienda.
+- Después de la fecha, la sesión deja de servir: `403 PROFILE_NOT_FOUND` y Cognito rechaza la renovación. Borrar los tokens y volver al inicio.
+- Quien se registró pero nunca creó su perfil recibe `403 PROFILE_NOT_FOUND`: llamar antes `PUT /me`.
+- **Exportar:** guardar el archivo donde elija la persona; son datos de salud. No dejar copia en la caché de la app.
+
+**Alertas de tipo desconocido:** habrá más valores de `kind`. La app debe mostrar los que no conozca como una alerta genérica, nunca fallar.
+
+**Después de recuperar la contraseña, cerrar todas las sesiones.** Vale para la app y para cualquier otro cliente, por ejemplo la web:
+
+1. `ConfirmForgotPassword` con el código y la contraseña nueva;
+2. entrar con la contraseña nueva;
+3. `GlobalSignOut`;
+4. volver a entrar, porque el paso 3 cierra también esa sesión.
+
+Sin el paso 3, las sesiones abiertas antes siguen vivas hasta 30 días (medido el 2026-12-15). El acceso ya emitido vale hasta 60 min aunque se cierren.
+
+**En dev no sale ningún aviso real** (`simulated: true`), y las alertas de dosis solo aparecen mientras se prueba. La ayuda funciona siempre.
+
 ## Conexión
 
 | Dato | Valor |
@@ -39,6 +188,12 @@ Medido en dev el 2026-12-11 con usuarios `[PRUEBA]` (`scripts/medir-sesion-dev.t
 3. **Renovación:** `InitiateAuth` con `REFRESH_TOKEN_AUTH`. Sin rotación: el refresh no cambia y dura **30 días** desde
    el inicio.
 
+4. **Registro** (probado en dev el 2026-12-15): `SignUp` → código por correo → `ConfirmSignUp` → entrar → `PUT /me`. Antes de confirmar, entrar da
+   `UserNotConfirmedException`. Un registro no permitido da `UserLambdaValidationException`. En dev, solo con correos de Samuel o Laura.
+5. **Recuperar la contraseña** (probado en dev el 2026-12-15): `ForgotPassword` → código → `ConfirmForgotPassword` → entrar con la nueva →
+   **`GlobalSignOut`** → entrar otra vez. El cierre global no es opcional: recuperar **no** cierra las sesiones abiertas antes. Los access token ya
+   emitidos siguen valiendo hasta 60 min.
+
 ### Adultos mayores: cliente `6n8me5ekg4cbttih5i749tqsa7`
 
 Solo SRP. Refresh de **365 días** con rotación y gracia de **60 s**. El usuario es `<loginId>@elder.buddy.invalid` (la app
@@ -74,7 +229,7 @@ pide solo el `loginId` de 10 caracteres y añade el dominio).
 | API | `401` (con o sin `code`) | access vencido, inválido o ID token | renovar una vez y reintentar; si la renovación falla, a inicio |
 | API | `403 PROFILE_NOT_FOUND` | cuidador sin perfil | `PUT /me` o canje con `displayName` |
 | API | `403 ROLE_NOT_ALLOWED` | rol y cliente no coinciden | cerrar sesión; inicio del rol correcto |
-| API | `429` | límite del stage o contador de una ruta | esperar y reintentar más tarde, sin bucle |
+| API | `429` | límite de la API, de la cuenta (120 por minuto) o de una ruta | esperar lo que diga `Retry-After`, o 5 s si no viene, sin bucle |
 | Renovación | `RefreshTokenReuseException` | se usó un refresh ya rotado fuera de la gracia, o se perdió el último | borrar tokens; a inicio (el adulto mayor necesita al cuidador) |
 | Renovación | `NotAuthorizedException` | refresh revocado (contraseña temporal, cierre global) o vencido (365 d / 30 d) | borrar tokens; a inicio |
 | Inicio | `NotAuthorizedException` | contraseña o usuario incorrectos (el cliente no revela si el usuario existe), contraseña temporal vencida, o sesión del reto vencida | mensaje genérico; si es el adulto mayor, pedir al ADMIN una contraseña temporal nueva |
@@ -115,12 +270,12 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 | `PUT /me` | access token | `200` perfil · `400 INVALID_BODY` · `401` · `403 ROLE_NOT_ALLOWED` |
 | `PUT /devices/{deviceId}` | access token | `204` · `400 INVALID_BODY` / `INVALID_PUSH_TOKEN` · `401` · `403` · `409 DEVICE_LIMIT_REACHED` / `CONFLICT` |
 | `DELETE /devices/{deviceId}` | access token | `204` (idempotente) · `400` · `401` · `403` |
-| `POST /elders` | access token CAREGIVER + cabecera `Idempotency-Key` | `201` `{elderId, loginId, temporaryPassword}` (solo esta vez, `no-store`) · `200` reintento ya hecho (sin contraseña) · `400` · `403 ROLE_NOT_ALLOWED` / `PLAN_REQUIRED` · `409` otra petición con la misma clave · `429 THROTTLED` |
+| `POST /elders` | access token CAREGIVER + cabecera `Idempotency-Key` | `201` `{elderId, loginId, temporaryPassword}` (solo esta vez, `no-store`) · `200` reintento ya hecho (sin contraseña) · `400` · `403 ROLE_NOT_ALLOWED` / `PLAN_REQUIRED` · `409 PLAN_LIMIT_REACHED` · `409` otra petición con la misma clave · `429 THROTTLED` |
 | `GET /elders/{elderId}` | access token, vinculado | `200` perfil (`loginId` y `activeDevice` solo para el ADMIN) · `404` si no hay vínculo |
 | `PUT /elders/{elderId}/profile` | access token, ADMIN | `200` · `400` · `404` |
 | `POST /elders/{elderId}/temporary-password` | access token, ADMIN | `200 {temporaryPassword}` (`no-store`, vence en 24 h, cierra las sesiones del adulto mayor) · `404` · `429` |
 | `GET`/`PUT`/`DELETE /me/consents/CARE_DATA` | access token del **adulto mayor** | `200` / `200` (`{textVersion}`) / `204` · `403 ROLE_NOT_ALLOWED` si no es ELDER · `404` otro tipo |
-| `POST /elders/{elderId}/invites` | ADMIN | `201 {inviteId, code, kind, expiresAt}` (código solo esta vez, `no-store`, 30 min) · `400` · `403 PLAN_REQUIRED` · `404` · `409 INVITE_LIMIT_REACHED` |
+| `POST /elders/{elderId}/invites` | ADMIN | `201 {inviteId, code, kind, expiresAt}` (código solo esta vez, `no-store`, 30 min) · `400` · `403 PLAN_REQUIRED` · `404` · `409 PLAN_LIMIT_REACHED` / `INVITE_LIMIT_REACHED` |
 | `GET /elders/{elderId}/invites` | ADMIN | `200 {invites: [{inviteId, kind, createdAt, expiresAt}]}` (vigentes, sin código) · `404` |
 | `DELETE /elders/{elderId}/invites/{inviteId}` | ADMIN | `204` (idempotente) · `404` |
 | `POST /invites/redeem` | cuidador (cliente de cuidadores) | `200 {elderId, linkRole}` · `400` (falta `displayName` sin perfil) · `403 ROLE_NOT_ALLOWED` / `PLAN_REQUIRED` · `404 INVITE_INVALID` · `409` ya vinculado · `429 THROTTLED` |
@@ -135,6 +290,10 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
 | `GET /elders/{elderId}/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD` | adulto mayor; ADMIN, FAMILY y NURSE con consentimiento | `200 {timeZone, today, occurrences: […]}` · `400` · `403 CONSENT_PENDING` · `404` |
 | `PUT /elders/{elderId}/occurrences/{occId}` | adulto mayor; ADMIN y NURSE con consentimiento | `200` la toma · `400` · `403 CONSENT_PENDING` · `404` · `409 VERSION_CONFLICT` / `CONFLICT` |
 
+| `POST /me/help` | access token del **adulto mayor**; cabecera `Idempotency-Key` (UUID, opcional) | `200 {alertId, merged, notice, notifiedPeople, simulated}` · `403 ROLE_NOT_ALLOWED` |
+| `GET /elders/{elderId}/alerts` | ADMIN, FAMILY y NURSE con consentimiento | `200 {alerts: […]}` · `403 CONSENT_PENDING` · `404` |
+| `PUT /elders/{elderId}/alerts/{alertId}` | ADMIN, FAMILY y NURSE con consentimiento | `200` la alerta · `400` · `403 CONSENT_PENDING` · `404` · `409 CONFLICT` |
+
 - `deviceId`: un UUID que la app genera una vez por instalación.
 - Cuerpo de `PUT /devices`: `{"expoPushToken": "...", "platform": "ios"|"android", "appVersion"?: "..."}`.
   Máximo 2 KB, sin campos extra, máximo 10 dispositivos por cuidador. Un **adulto mayor tiene un solo celular**:
@@ -145,7 +304,7 @@ que vale es siempre el **último emitido**: un reintento dentro de la gracia anu
   nada del adulto mayor hasta que él acepte el consentimiento (`403 CONSENT_PENDING`).
 - Un usuario autenticado en Cognito pero **sin perfil en BUDDY** recibe `403 PROFILE_NOT_FOUND` en todas las rutas protegidas,
   salvo `PUT /me`, que crea su perfil de cuidador.
-- Límite del stage: 10 peticiones/s, ráfaga de 20. Por encima, `429`.
+- Límite del stage: 10 peticiones/s, ráfaga de 20. Por encima, `429`. Por cuenta: 120 por minuto, con `THROTTLED` y `Retry-After`.
 
 ## Celular activo del adulto mayor (contrato 0.9.0)
 
@@ -254,6 +413,35 @@ PUT /elders/{elderId}/occurrences/20261213-0800-0b6f…-91ac…
 - **FAMILY no puede marcar** (`404`): no mostrarle los botones.
 - **Posponer** se queda en el celular: la API no lo guarda.
 
+## Ayuda y alertas (etapa 3, contrato 0.10.0)
+
+**En dev los avisos son simulados: no llega ninguno a ningún celular** (`simulated: true`). La revisión de cada minuto está
+apagada salvo durante las pruebas, así que las alertas de dosis no aparecen solas. La ayuda y sus alertas sí funcionan siempre.
+
+```json
+POST /me/help      Idempotency-Key: 7d0e…  (sin cuerpo)
+{ "alertId": "mj5x…-7d0e…", "merged": false, "notice": "SENT", "notifiedPeople": 3, "simulated": true }
+
+GET /elders/{elderId}/alerts
+{ "alerts": [ { "alertId": "mj5x…-u", "kind": "UNCONFIRMED", "openedAt": "2026-12-14T13:30:00.000Z", "dueAt": "2026-12-14T13:00:00.000Z",
+  "state": "ACKED", "pendingDoses": 1, "seenBy": [ … ],
+  "ackedBy": { "userId": "…", "displayName": "[PRUEBA] Nora", "linkRole": "NURSE", "at": "2026-12-14T13:34:00.000Z" } } ] }
+
+PUT /elders/{elderId}/alerts/{alertId}      { "status": "SEEN" }  o  { "status": "ACKED" }
+```
+
+- **Botón de ayuda:** nada lo bloquea. Un UUID nuevo por pulsación; el mismo al reintentar por red. `merged: true` = se sumó a la
+  alerta de hace menos de 2 min y no se avisó otra vez.
+- **`notice`:** `SENT` significa *enviado*. La app no debe decir "recibido" ni "ya vienen". Con `NO_DEVICES`, `PENDING`, `NO_CONSENT` o sin
+  red, ofrecer llamar por teléfono.
+- **Cuándo se avisa de una dosis sin respuesta:** según el perfil de alarma de esa persona (`src/shared/alarm.ts`). Con NORMAL, el de quien no elige: 15 min al adulto mayor, 28 al ADMIN (ahí se abre la alerta), 38 a FAMILY y NURSE. Si
+  alguien la atiende antes del tercero, ese ya no se envía. Varias tomas a la misma hora son una sola alerta.
+- **Al abrir una alerta**, enviar `SEEN`. El botón "Me encargo" envía `ACKED`.
+- **Atender no marca la dosis.** `pendingDoses` dice cuántas siguen sin respuesta. Para marcarlas, `PUT …/occurrences/{occId}`.
+- **`state`:** `OPEN`, `ACKED` (alguien se encarga) o `RESOLVED` (ya no quedan tomas sin respuesta a esa hora).
+- **Datos del push** (cuando sea real): `type` (`REMINDER`, `ALERT`, `HELP`), `noticeId` y, para cuidadores, `elderId` y `alertId`. Descartar un
+  `noticeId` repetido.
+
 ## Cambios de la entrega A (desplegada el 2026-12-10)
 
 ### `GET /me`: `linkRole` sustituye a `permissions`
@@ -323,7 +511,7 @@ Los errores de la API (los produce la Lambda) siempre tienen esta forma:
 - Decidir por `code`, nunca por `message` (el texto puede cambiar).
 - `requestId` sirve para pedir soporte: con él se encuentra la petición en los logs.
 - Códigos actuales: `UNAUTHORIZED`, `PROFILE_NOT_FOUND`, `NOT_FOUND`, `INVALID_BODY`, `INVALID_PUSH_TOKEN`,
-  `DEVICE_LIMIT_REACHED`, `CONFLICT`, `ROLE_NOT_ALLOWED`, `CONSENT_PENDING`, `PLAN_REQUIRED`, `THROTTLED`, `INTERNAL`
+  `DEVICE_LIMIT_REACHED`, `CONFLICT`, `ROLE_NOT_ALLOWED`, `CONSENT_PENDING`, `PLAN_REQUIRED`, `PLAN_LIMIT_REACHED`, `THROTTLED`, `INTERNAL`
   (500, sin detalles). Entrega C: `INVITE_INVALID` (404, el mismo para código inexistente, vencido, usado o revocado) e
   `INVITE_LIMIT_REACHED` (409). Entrega D: `VERSION_CONFLICT` y `CARE_LIMIT_REACHED` (409).
   Contrato 0.8.0: `OCCURRENCE_FUTURE_DAY` (400).

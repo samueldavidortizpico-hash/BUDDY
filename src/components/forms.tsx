@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { strings } from '@/i18n';
 import { motion, radius, spacing, touch, type, type Tone } from '@/theme';
-import { makeStyles, useTextScaleFactor, useTheme } from '@/theme/provider';
+import { makeStyles, useBigText, useTextScaleFactor, useTheme } from '@/theme/provider';
 import { tapHaptic, warningHaptic } from '@/utils/haptics';
 
 import { AppText } from './app-text';
@@ -221,6 +221,7 @@ export function Chip({
   tone = 'mint',
   icon,
   onRemove,
+  big,
 }: {
   label: string;
   selected?: boolean;
@@ -228,6 +229,8 @@ export function Chip({
   tone?: Tone;
   icon?: IconName;
   onRemove?: () => void;
+  /** Decisión importante (frecuencia, duración): 56 de alto y texto de lectura. */
+  big?: boolean;
 }) {
   const t = useTheme();
   const s = useStyles();
@@ -242,13 +245,14 @@ export function Chip({
       accessibilityLabel={onRemove ? `${strings.common.delete} ${label}` : label}
       style={[
         s.chip,
+        big && s.big,
         selected
           ? { backgroundColor: t.hc ? t.c.text : tn.bg, borderColor: t.hc ? t.c.text : tn.fg, borderWidth: t.hc ? 2 : 1.5 }
           : { backgroundColor: t.c.surface, ...t.hairline },
       ]}
     >
       {selected && !onRemove ? <Icon name="check" size={16} color={fg} strokeWidth={2.6} /> : icon ? <Icon name={icon} size={18} color={fg} /> : null}
-      <AppText variant="captionStrong" color={fg}>
+      <AppText variant={big ? 'bodyStrong' : 'captionStrong'} color={fg}>
         {label}
       </AppText>
       {onRemove ? <Icon name="close" size={16} color={fg} /> : null}
@@ -328,6 +332,7 @@ export function Segmented<T extends string>({
   onChange,
   label,
   scroll,
+  big,
 }: {
   options: { key: T; label: string }[];
   value: T;
@@ -335,9 +340,11 @@ export function Segmented<T extends string>({
   label: string;
   /** Opciones del ancho de su texto en una fila desplazable (para 5+ opciones o palabras largas). */
   scroll?: boolean;
+  /** Decisión importante: 56 de alto y texto de lectura. */
+  big?: boolean;
 }) {
   if (scroll) return <ScrollSegmented options={options} value={value} onChange={onChange} label={label} />;
-  return <EqualSegmented options={options} value={value} onChange={onChange} label={label} />;
+  return <EqualSegmented options={options} value={value} onChange={onChange} label={label} big={big} />;
 }
 
 /**
@@ -373,7 +380,7 @@ function ScrollSegmented<T extends string>({ options, value, onChange, label }: 
   );
 }
 
-function EqualSegmented<T extends string>({ options, value, onChange, label }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+function EqualSegmented<T extends string>({ options, value, onChange, label, big }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; label: string; big?: boolean }) {
   const t = useTheme();
   const s = useStyles();
   const reduce = useReducedMotion();
@@ -400,9 +407,9 @@ function EqualSegmented<T extends string>({ options, value, onChange, label }: {
               tapHaptic();
               onChange(o.key);
             }}
-            style={s.segmentItem}
+            style={[s.segmentItem, big && s.big]}
           >
-            <AppText variant="captionStrong" color={on ? (t.hc ? t.c.bg : t.c.text) : t.c.muted} align="center" numberOfLines={2} maxScale={1.5}>
+            <AppText variant={big ? 'bodyStrong' : 'captionStrong'} color={on ? (t.hc ? t.c.bg : t.c.text) : t.c.muted} align="center" numberOfLines={2} maxScale={1.5}>
               {o.label}
             </AppText>
           </Pressable>
@@ -437,14 +444,17 @@ export function Stepper({
     tapHaptic();
     onChange(Math.min(max, Math.max(min, Math.round(v * 100) / 100)));
   };
+  // Etiqueta larga o letra grande: arriba y a todo el ancho. Al lado de los botones quedaba en una columna de una palabra por línea.
+  const stacked = useBigText() || label.length > 20;
   return (
-    <View style={s.stepper} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: format(value) }}
+    <View style={[s.stepper, stacked && s.stepperStacked]} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: format(value) }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(e) => set(value + (e.nativeEvent.actionName === 'increment' ? step : -step))}
     >
-      <AppText variant="secondaryStrong" style={s.flex}>
+      <AppText variant="secondaryStrong" style={stacked ? undefined : s.flex}>
         {label}
       </AppText>
+      <View style={[s.stepControls, stacked && s.stepControlsWide]}>
       <Pressable onPress={() => set(value - step)} disabled={value <= min} accessibilityLabel={`Menos ${label}`} style={[s.stepBtn, value <= min && s.disabled]}>
         <Icon name="minus" color={t.c.text} />
       </Pressable>
@@ -454,7 +464,48 @@ export function Stepper({
       <Pressable onPress={() => set(value + step)} disabled={value >= max} accessibilityLabel={`Más ${label}`} style={[s.stepBtn, value >= max && s.disabled]}>
         <Icon name="plus" color={t.c.text} />
       </Pressable>
+      </View>
     </View>
+  );
+}
+
+/** Interruptor largo con palabras: "No" en rojo a la izquierda y "Sí" en verde a la derecha. Nunca solo color. */
+export function YesNoSwitch({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  const t = useTheme();
+  const s = useStyles();
+  const reduce = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const on = useSharedValue(value ? 1 : 0);
+  useEffect(() => {
+    on.set(reduce ? (value ? 1 : 0) : withTiming(value ? 1 : 0, { duration: motion.feedback }));
+  }, [value, reduce, on]);
+  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: on.get() * (width / 2) }] }));
+  const color = t.hc ? t.c.text : value ? '#12734F' : '#B3261E';
+  const side = (yes: boolean) => (
+    <View style={s.yesNoSide}>
+      <Icon name={yes ? 'check' : 'close'} size={20} strokeWidth={2.6} color={value === yes ? (t.hc ? t.c.bg : '#FFFFFF') : t.c.muted} />
+      <AppText variant="bodyStrong" color={value === yes ? (t.hc ? t.c.bg : '#FFFFFF') : t.c.muted} maxScale={1.5}>
+        {yes ? 'Sí' : 'No'}
+      </AppText>
+    </View>
+  );
+  return (
+    <Pressable
+      onPress={() => {
+        tapHaptic();
+        onChange(!value);
+      }}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={label}
+      accessibilityValue={{ text: value ? 'Sí' : 'No' }}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width - 8)}
+      style={s.yesNo}
+    >
+      <Animated.View style={[s.yesNoPill, { width: width / 2, backgroundColor: color }, pill]} />
+      {side(false)}
+      {side(true)}
+    </Pressable>
   );
 }
 
@@ -506,6 +557,7 @@ const useStyles = makeStyles((t) =>
       paddingHorizontal: spacing.md,
       borderRadius: radius.pill,
     },
+    big: { minHeight: touch.primary },
     segment: {
       flexDirection: 'row',
       padding: 4,
@@ -537,6 +589,12 @@ const useStyles = makeStyles((t) =>
       backgroundColor: t.c.surface,
       ...t.hairline,
     },
+    stepperStacked: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.xs, paddingVertical: spacing.sm },
+    stepControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    stepControlsWide: { justifyContent: 'space-between' },
+    yesNo: { flexDirection: 'row', minHeight: touch.timeRow, padding: 4, borderRadius: radius.pill, backgroundColor: t.c.surface2, ...t.hairline },
+    yesNoPill: { position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: radius.pill },
+    yesNoSide: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
     stepBtn: { width: touch.min, height: touch.min, borderRadius: touch.min / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.surface2, ...(t.hc ? t.hairline : {}) },
     stepValue: { minWidth: 56 },
     disabled: { opacity: 0.4 },

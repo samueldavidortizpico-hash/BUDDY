@@ -12,10 +12,11 @@ import { Icon } from '@/components/icon';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { EmptyState } from '@/components/states';
+import { PhoneField } from '@/components/phone-field';
 import { TimeField } from '@/components/time-picker';
 import { WEEKDAY_SHORT, describeDays, intervalTimes, sortTimes, spreadTimes, toMinutes } from '@/domain/time';
 import { appointmentAddress, type ActivityKind, type MealKind, type Weekday } from '@/domain/types';
-import { digitsOnly, formatPhone, isValidColombianPhone, isValidName, parseDecimal } from '@/domain/validation';
+import { digitsOnly, formatPhone, isValidName, isValidPhone, parseDecimal } from '@/domain/validation';
 import { strings } from '@/i18n';
 import { contactActions, routineActions } from '@/state/actions';
 import { useActiveElder, useRecords } from '@/state/data';
@@ -228,12 +229,12 @@ function Contacts() {
     const c = contacts.find((x) => x.id === id);
     setName(c?.name ?? '');
     setRelation(c?.relation ?? '');
-    setPhone(c ? formatPhone(c.phone) : '');
+    setPhone(c?.phone ?? '');
     setErrors({});
     setEditing(id);
   };
   const save = () => {
-    const e = { name: isValidName(name) ? undefined : C.errors.name, phone: isValidColombianPhone(phone) ? undefined : C.errors.phone };
+    const e = { name: isValidName(name) ? undefined : C.errors.name, phone: isValidPhone(phone) ? undefined : C.errors.phone };
     setErrors(e);
     if (e.name || e.phone) return;
     if (editing === 'new') contactActions.add({ name, relation, phone });
@@ -264,7 +265,7 @@ function Contacts() {
       <BottomSheet visible={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? C.add : strings.common.edit}>
         <Field label={C.name} value={name} onChangeText={setName} error={errors.name} autoCapitalize="words" />
         <ChipList label={C.relation} values={relation ? [relation] : []} onChange={(v) => setRelation(v.at(-1) ?? '')} suggestions={C.relationSuggest} tone="lavender" />
-        <Field label={C.phone} value={phone} onChangeText={setPhone} error={errors.phone} hint={C.phoneHint} keyboardType="phone-pad" />
+        <PhoneField label={C.phone} value={phone} onChange={setPhone} error={errors.phone} hint={C.phoneHint} />
         <Button label={strings.common.save} onPress={save} />
       </BottomSheet>
       <ConfirmDialog
