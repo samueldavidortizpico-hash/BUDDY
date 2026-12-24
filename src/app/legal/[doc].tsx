@@ -16,6 +16,7 @@ export default function Legal() {
   return (
     <ScreenContainer header={<ScreenHeader title={content.title} onClose={() => router.back()} />}>
       <View style={styles.body}>
+        {doc === 'privacy' ? <AppText variant="secondaryStrong">{strings.legal.draft}</AppText> : null}
         {content.body.map((p) => (
           <AppText key={p} variant="body">
             {p}

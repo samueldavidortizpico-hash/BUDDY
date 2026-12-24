@@ -109,6 +109,7 @@ describe('consentimiento del adulto mayor', () => {
     jest.mocked(grantConsent).mockResolvedValue({ type: 'CARE_DATA', status: 'GRANTED', textVersion: 'v1-prueba', grantedAt: 'x', revokedAt: null });
     await ui(<CareDataConsent />);
     expect(screen.getByText(CARE_DATA_TEXT)).toBeTruthy();
+    expect(screen.getByText(/^Borrador: un abogado/)).toBeTruthy();
     await fireEvent.press(await screen.findByRole('button', { name: 'Sí, compartir con mi familia' }));
     // Contrato 1.0.0: la versión vigente de GET /app-config y el sha256 del texto exacto que vio.
     expect(consentProof).toHaveBeenCalledWith('CARE_DATA', CARE_DATA_TEXT);

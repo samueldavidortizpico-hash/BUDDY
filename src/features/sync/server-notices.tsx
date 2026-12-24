@@ -14,6 +14,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
 import { FEATURES } from '@/config/features';
+import { strings } from '@/i18n';
 import { useDb } from '@/infrastructure/local/db';
 import { clearSyncNotices, syncNow, useSyncStatus } from '@/sync';
 import { spacing } from '@/theme';
@@ -155,6 +156,7 @@ export function CareDataConsent() {
       </AppText>
       {renewal ? <AppText variant="secondaryStrong">Actualizamos este texto. Léelo y confírmalo; mientras tanto se sigue compartiendo como antes.</AppText> : null}
       <AppText variant="body">{CARE_DATA_TEXT}</AppText>
+      <AppText variant="secondary">{strings.legal.draft}</AppText>
       {problem ? (
         <AppText variant="secondaryStrong" accessibilityLiveRegion="assertive">
           No se pudo guardar. Revisa la conexión e inténtalo de nuevo.

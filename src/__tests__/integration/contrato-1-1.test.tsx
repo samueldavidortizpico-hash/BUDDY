@@ -148,6 +148,7 @@ it('el adulto mayor acepta exactamente el texto que ve, y el permiso del celular
   jest.mocked(currentFix).mockResolvedValue({ ok: false, reason: 'denied' });
   await ui(<ServerConsent type="LOCATION" />);
   expect(await screen.findByText(CONSENT_TEXT.LOCATION)).toBeTruthy();
+  expect(screen.getByText(/^Borrador: un abogado/)).toBeTruthy(); // aparte: no entra en lo que se firma
   expect(currentFix).not.toHaveBeenCalled();
   await press('Sí, acepto');
   expect(consentProof).toHaveBeenCalledWith('LOCATION', CONSENT_TEXT.LOCATION);

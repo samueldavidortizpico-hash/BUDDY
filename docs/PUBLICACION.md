@@ -106,7 +106,7 @@ Siempre con datos [PRUEBA], sin nombres ni medicamentos reales. Sin barras de es
 | Política publicada en URL https y en `EXPO_PUBLIC_PRIVACY_URL` | ⬜ Base en `docs/legal/POLITICA_DE_PRIVACIDAD.md`. **Desactualizada:** su sección 5 dice que no hay servidor propio; con AWS hay que publicar la 3B y revisarla entera | A + S | **B** |
 | URL web para **pedir el borrado de la cuenta** (Google lo exige además del borrado dentro de la app) | ⬜ Página simple con el correo de soporte y los pasos; en la app ya existe (7 días para cancelar) | S | **B** |
 | Términos y condiciones | ⬜ Borrador | A | **B** |
-| Texto de privacidad dentro de la app | ✅ Con servidor ya dice dónde están los datos (`strings.legal.privacyServer`); antes decía "solo en este teléfono". ⬜ Es un borrador: falta el abogado. Está en el registro y en Ajustes | A | **B** |
+| Texto de privacidad dentro de la app | ✅ Con servidor ya dice dónde están los datos (`strings.legal.privacyServer`); antes decía "solo en este teléfono". ⬜ Es un borrador: falta el abogado, y la app lo dice en pantalla en privacidad y en los consentimientos (`strings.legal.draft`; se quita cuando lo apruebe). Está en el registro y en Ajustes | A | **B** |
 | Consentimiento del adulto mayor (Ley 1581, datos sensibles) | ✅ En la app, con texto versionado y su sha256 (`CARE_DATA_TEXT`, que cambió el 2026-12-23; `TRUSTED_CONTACT_TEXT`; y los nuevos de posición e inteligencia artificial, `CONSENT_TEXT`). ⬜ El backend debe fijar esos hashes en `/app-config` y el abogado aprobar los textos | A + S | **B** |
 | Correo y página de soporte | ⬜ | S | **B** |
 | Cuenta de Google Play **de organización** (apps de salud) y Apple Developer de empresa | ⬜ | S | **B** |

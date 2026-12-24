@@ -1531,6 +1531,8 @@ export const esCO = {
     stock: 'Existencias',
   },
   legal: {
+    /** En pantalla junto a privacidad y consentimientos, FUERA del texto que se firma (no cambia su sha256). Se quita cuando apruebe el abogado. */
+    draft: 'Borrador: un abogado todavía no ha aprobado este texto.',
     terms: {
       title: 'Términos de uso',
       body: [

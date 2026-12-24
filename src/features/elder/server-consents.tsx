@@ -71,6 +71,7 @@ export function ServerConsent({ type }: { type: Kind }) {
       </View>
       {renew ? <AppText variant="secondaryStrong">{C.renew}</AppText> : null}
       <AppText variant="body">{CONSENT_TEXT[type]}</AppText>
+      <AppText variant="secondary">{strings.legal.draft}</AppText>
       {message ? <AppText variant="secondaryStrong" accessibilityLiveRegion="assertive">{message}</AppText> : null}
       {consent && (!granted || renew) ? <Button label={C.accept} size="elder" loading={busy} onPress={() => void answer(true)} /> : null}
       {granted ? <Button label={C.stop} size="elder" variant="white" disabled={busy} onPress={() => void answer(false)} /> : null}

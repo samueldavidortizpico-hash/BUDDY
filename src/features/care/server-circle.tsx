@@ -40,6 +40,7 @@ import { PhoneField } from '@/components/phone-field';
 import { splitPhone, toE164 } from '@/domain/validation';
 import { Skeleton } from '@/components/states';
 import { FEATURES } from '@/config/features';
+import { strings } from '@/i18n';
 import { syncNow } from '@/sync';
 import { spacing } from '@/theme';
 import { useTheme } from '@/theme/provider';
@@ -359,6 +360,7 @@ export function TrustedContactConsent({ elderId }: { elderId: string }) {
       </AppText>
       <AppText variant="bodyStrong">{contact.phone}</AppText>
       <AppText variant="body">{TRUSTED_CONTACT_TEXT}</AppText>
+      <AppText variant="secondary">{strings.legal.draft}</AppText>
       {problem ? <AppText variant="secondaryStrong">No se pudo guardar. Revisa la conexión e inténtalo de nuevo.</AppText> : null}
       <Button label="Sí, acepto" size="elder" loading={busy} onPress={() => void answer(true)} />
       <Button label="No" size="elder" variant="white" disabled={busy} onPress={() => void answer(false)} />
