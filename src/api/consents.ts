@@ -3,8 +3,8 @@ import type { ApiClient } from './client';
 import { bool, nothing, nullable, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
-/** `TRUSTED_CONTACT`: acepta que avisen a SU contacto de confianza (contrato 0.21.0). */
-export type ConsentType = 'CARE_DATA' | 'TRUSTED_CONTACT';
+/** `TRUSTED_CONTACT`: que avisen a SU contacto de confianza (0.21.0). 1.1.0: `LOCATION`, su última posición; `AI`, inteligencia artificial. */
+export type ConsentType = 'CARE_DATA' | 'TRUSTED_CONTACT' | 'LOCATION' | 'AI';
 
 export interface Consent {
   type: ConsentType;
@@ -28,7 +28,7 @@ export interface GrantInput {
 }
 
 const parseConsent = object<Consent>({
-  type: oneOf('CARE_DATA', 'TRUSTED_CONTACT'),
+  type: oneOf('CARE_DATA', 'TRUSTED_CONTACT', 'LOCATION', 'AI'),
   status: oneOf('NONE', 'GRANTED', 'REVOKED'),
   textVersion: nullable(str),
   grantedAt: nullable(str),

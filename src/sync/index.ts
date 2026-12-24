@@ -13,6 +13,7 @@ import {
   createElder,
   deleteAppointment,
   deleteMedication,
+  deleteSchedule,
   getAppointments,
   getElder,
   getMe,
@@ -30,9 +31,13 @@ import { ApiError } from '@/api/errors';
 import { FEATURES } from '@/config/features';
 import { dataOwnerId, roleOf } from '@/domain/auth';
 import { db, useDb } from '@/infrastructure/local/db';
+import { dropUnsentDemo } from '@/state/demo';
+import { setServerAlarm } from '@/state/alarm';
+import { answerLocationRequest } from '@/state/my-location';
 import { useSession } from '@/state/session';
 import { toISODate } from '@/utils/dates';
 
+import { downloadPhoto, uploadPhoto } from './photos';
 import { pendingForServer, pull, push, type SyncApi, type SyncContext } from './server-sync';
 
 export interface SyncStatus {
@@ -47,11 +52,13 @@ export interface SyncStatus {
   rejected: ApiErrorCode[];
   /** Personas cuyo adulto mayor aún no acepta compartir sus datos. */
   consentPending: string[];
+  /** Personas que no caben en el plan: siguen solo en este celular y BUDDY no les avisa. */
+  blocked: string[];
   /** Cuenta sin perfil en BUDDY: falta completar el registro (`PUT /me`). */
   noProfile: boolean;
 }
 
-const OFF: SyncStatus = { phase: 'off', pending: 0, lastSyncAt: null, error: null, conflicts: 0, rejected: [], consentPending: [], noProfile: false };
+const OFF: SyncStatus = { phase: 'off', pending: 0, lastSyncAt: null, error: null, conflicts: 0, rejected: [], consentPending: [], blocked: [], noProfile: false };
 export const useSyncStatus = create<SyncStatus>(() => OFF);
 
 /** Código de acceso y contraseña temporal recién creados. Solo en memoria: se muestran una vez (buddy-medical-safety). */
@@ -66,6 +73,7 @@ const api: SyncApi = {
   saveMedication,
   deleteMedication,
   saveSchedule,
+  deleteSchedule,
   getOccurrences,
   answerOccurrence,
   saveStock,
@@ -73,6 +81,8 @@ const api: SyncApi = {
   saveAppointment,
   deleteAppointment,
   saveCheckin,
+  uploadPhoto,
+  downloadPhoto,
 };
 
 const PERIOD_MS = 5 * 60_000;
@@ -99,6 +109,11 @@ function context(): SyncContext | null {
     today: toISODate(new Date()),
     timeZone: deviceTimeZone(),
     newId: randomUUID,
+    onMe: (me) => {
+      if (me.role !== 'ELDER') return;
+      setServerAlarm(me.alarmProfile);
+      void answerLocationRequest(me.locationRequest);
+    },
     onElderCreated: ({ elderId, loginId, temporaryPassword }) => useNewElderAccess.setState({ elderId, loginId, temporaryPassword }),
   };
 }
@@ -111,18 +126,22 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 async function run(): Promise<void> {
   const ctx = context();
   if (!ctx) return useSyncStatus.setState(OFF);
+  if (ctx.role === 'caregiver') dropUnsentDemo();
   const pending = () => pendingForServer(ctx.ownerId).length;
   useSyncStatus.setState({ phase: 'syncing', pending: pending() });
   try {
     const sent = await push(api, ctx);
-    useSyncStatus.setState((s) => ({ conflicts: s.conflicts + sent.conflicts, rejected: [...s.rejected, ...sent.rejected] }));
+    useSyncStatus.setState((s) => ({ conflicts: s.conflicts + sent.conflicts, rejected: [...s.rejected, ...sent.rejected], blocked: sent.blocked }));
     if (sent.stopped) throw sent.stopped;
     const read = await pull(api, ctx);
     failures = 0;
     useSyncStatus.setState({ phase: 'idle', pending: pending(), lastSyncAt: new Date().toISOString(), error: null, consentPending: read.consentPending, noProfile: read.noProfile });
-    // Si la cuenta no tiene persona activa (o ya no está vinculada), la primera del servidor.
+    // Si la cuenta no tiene persona activa (o ya no está vinculada), la primera del servidor. Una persona que aún no se pudo enviar
+    // sigue siendo la activa: cambiarla sola hacía "desaparecer" sus medicamentos.
     const account = db.list('accounts', ctx.ownerId)[0];
-    if (ctx.role === 'caregiver' && account && read.elderIds[0] && !read.elderIds.includes(account.activeElderId ?? '')) {
+    const active = account?.activeElderId ? db.get('elders', account.activeElderId) : undefined;
+    const waiting = !!active && !active.deletedAt && !active.remote;
+    if (ctx.role === 'caregiver' && account && read.elderIds[0] && !waiting && !read.elderIds.includes(account.activeElderId ?? '')) {
       db.update('accounts', account.id, { activeElderId: read.elderIds[0] });
     }
   } catch (e) {

@@ -32,6 +32,7 @@ function fakeApi(over: Partial<SyncApi> = {}): jest.Mocked<SyncApi> {
     saveMedication: async (_e, medId, input) => ({ ...input, medId, version: (input.version ?? 0) + 1, updatedAt: '' }),
     deleteMedication: async () => undefined,
     saveSchedule: async (_e, medId, schedId, input) => ({ ...input, medId, schedId, version: (input.version ?? 0) + 1, updatedAt: '', appliesFrom: TODAY }),
+    deleteSchedule: async () => undefined,
     getOccurrences: async () => ({ timeZone: 'America/Bogota', today: TODAY, occurrences: [] }),
     answerOccurrence: async (_e, occId, a) => occurrence({ occId, status: a.status, version: a.version + 1, answeredAt: a.answeredAt, answeredRole: 'ADMIN' }),
     saveStock: async (_e, _m, input) => (input.quantity === null ? null : { quantity: input.quantity, alertDays: input.alertDays ?? 5, countedAt: '', version: (input.version ?? 0) + 1 }),
@@ -81,7 +82,7 @@ it('sin red la persona y su medicamento esperan en la cola, y al volver se crean
   const [med] = db.list('medications', testUser.id, 'srv-elder');
   expect(api.saveMedication).toHaveBeenCalledWith('srv-elder', med.id, expect.not.objectContaining({ version: expect.anything() }));
   // Fase D: las existencias que tenía aquí (30) empiezan a contarse en el servidor.
-  expect(med.remote).toEqual({ version: 1, schedId: 'sched-1', schedVersion: 1, stockVersion: 1, stockQty: 30 });
+  expect(med.remote).toEqual({ version: 1, schedId: 'sched-1', schedVersion: 1, stockVersion: 1, stockQty: 30, stockAlertDays: 3 });
   expect(api.saveStock).toHaveBeenCalledWith('srv-elder', med.id, { quantity: 30, alertDays: 3 });
 });
 
@@ -220,4 +221,110 @@ describe('fases D a F con servidor', () => {
     expect(api.getOccurrences.mock.calls.filter(([, from]) => from === '2026-11-10')).toHaveLength(1);
     expect(db.get('doses', 'old-1')).toMatchObject({ status: 'taken', date: '2026-11-20' });
   });
+});
+
+// ── Bloque 0 y 1 (23-dic-2026) ────────────────────────────────
+
+it('sin cupo en el plan la persona y su medicamento esperan (no se pierden) y salen cuando hay cupo', async () => {
+  seedMedication(elderId);
+  const full = fakeApi({ createElder: async () => { throw new ApiError('PLAN_LIMIT_REACHED', 409); } });
+  expect(await push(full, ctx())).toMatchObject({ blocked: [elderId], rejected: [], stopped: null });
+  expect(full.saveMedication).not.toHaveBeenCalled();
+  expect(db.get('elders', elderId)).toBeTruthy();
+  const api = fakeApi();
+  expect(await push(api, ctx())).toMatchObject({ blocked: [] });
+  expect(api.saveMedication).toHaveBeenCalledWith('srv-elder', expect.any(String), expect.anything());
+});
+
+it('una persona que una versión anterior dio por rechazada se vuelve a enviar sola', async () => {
+  db.markSynced(pendingForServer(testUser.id).map((c) => c.id));
+  const api = fakeApi();
+  await push(api, ctx());
+  expect(api.createElder).toHaveBeenCalledTimes(1);
+});
+
+it('antes del consentimiento: conserva los medicamentos, quita las tomas viejas, lo marca pendiente y sigue con lo demás', async () => {
+  const api = fakeApi();
+  seedMedication(elderId);
+  await push(api, ctx());
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  db.insert('doses', { medicationId: med.id, date: TODAY, time: '08:00', status: 'pending', respondedAt: null, snoozedTo: null, snoozeCount: 0, answeredBy: null }, { userId: testUser.id, elderId: 'srv-elder' });
+  db.markSynced(pendingForServer(testUser.id).map((c) => c.id));
+  api.getMe.mockResolvedValue(me([...LINKS, { ...LINKS[0], otherUserId: 'srv-2' }]));
+  api.getMedications.mockImplementation(async (id) => ({ configVersion: 1, timeZone: 'America/Bogota', medications: id === 'srv-elder' ? [{ medId: med.id, name: med.name, form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 1, updatedAt: '', schedules: [] }] : [] }));
+  api.getOccurrences.mockImplementation(async (id) => {
+    if (id === 'srv-elder') throw new ApiError('CONSENT_PENDING', 403);
+    return { timeZone: 'America/Bogota', today: TODAY, occurrences: [] };
+  });
+  expect(await pull(api, ctx())).toMatchObject({ consentPending: ['srv-elder'], elderIds: ['srv-elder', 'srv-2'] });
+  expect(db.list('medications', testUser.id, 'srv-elder')).toHaveLength(1);
+  expect(db.list('doses', testUser.id, 'srv-elder')).toHaveLength(0);
+  expect(api.getAppointments).toHaveBeenCalledTimes(2);
+});
+
+it('la hora del chequeo se lee del servidor y solo se manda si se cambió aquí', async () => {
+  const api = fakeApi({ getMe: async () => me(LINKS), getElder: async (id) => ({ ...serverElder(id), checkinTime: '09:30', deletionAt: '2026-12-30T06:00:00.000Z' }) });
+  await push(api, ctx());
+  expect(api.updateElder.mock.calls[0][1]).not.toHaveProperty('checkinTime'); // aquí nunca se definió: no borra la de allá
+  await pull(api, ctx());
+  expect(db.get('elders', 'srv-elder')).toMatchObject({ checkinTime: '09:30', remote: { checkinTime: '09:30', deletionAt: '2026-12-30T06:00:00.000Z' } });
+  db.update('elders', 'srv-elder', { checkinTime: null });
+  await push(api, ctx());
+  expect(api.updateElder).toHaveBeenLastCalledWith('srv-elder', expect.objectContaining({ checkinTime: null }));
+});
+
+it('varios horarios en el servidor: al guardar queda uno solo con todas las horas y se borran los de más', async () => {
+  const api = fakeApi();
+  seedMedication(elderId);
+  await push(api, ctx());
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  const sched = (schedId: string, time: string) => ({ medId: med.id, schedId, times: [time], daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startDate: TODAY, version: 1, updatedAt: '' });
+  api.getMe.mockResolvedValue(me(LINKS));
+  api.getMedications.mockResolvedValue({ configVersion: 1, timeZone: 'America/Bogota', medications: [{ medId: med.id, name: med.name, form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 1, updatedAt: '', schedules: [sched('a', '08:00'), sched('b', '20:00')] }] });
+  await pull(api, ctx());
+  medicationActions.update(med.id, { instructions: 'Con agua' });
+  await push(api, ctx());
+  expect(api.saveSchedule).toHaveBeenLastCalledWith('srv-elder', med.id, 'a', expect.objectContaining({ times: ['08:00', '20:00'] }));
+  expect(api.deleteSchedule.mock.calls).toEqual([['srv-elder', med.id, 'b']]);
+  expect(db.get('medications', med.id)?.remote?.extraSchedIds).toBeUndefined();
+});
+
+it('la foto se envía y se trae solo si el servidor ya las guarda; si falla, el medicamento queda guardado igual', async () => {
+  const uploadPhoto = jest.fn(async () => true);
+  const downloadPhoto = jest.fn(async () => 'file:///bajada.jpg');
+  const api = fakeApi({ uploadPhoto, downloadPhoto });
+  seedMedication(elderId);
+  await push(api, ctx());
+  const [med] = db.list('medications', testUser.id, 'srv-elder');
+  const read = (photoAt?: string | null) => {
+    api.getMe.mockResolvedValue(me(LINKS));
+    api.getMedications.mockResolvedValue({ configVersion: 2, timeZone: 'America/Bogota', medications: [{ medId: med.id, name: med.name, form: 'TABLET', doseAmount: 1, doseUnit: 'UNIT', status: 'ACTIVE', version: 5, updatedAt: '', schedules: [], ...(photoAt === undefined ? {} : { photoAt }) }] });
+    return pull(api, ctx());
+  };
+  const now = () => db.get('medications', med.id)!;
+
+  await read();
+  medicationActions.update(med.id, { photoUri: 'file:///mia.jpg' });
+  await push(api, ctx());
+  expect(uploadPhoto).not.toHaveBeenCalled(); // contrato 1.0.0
+
+  await read(null);
+  expect(now().photoUri).toBe('file:///mia.jpg'); // que allá no haya no borra la de aquí
+  uploadPhoto.mockRejectedValueOnce(new Error('sin red'));
+  medicationActions.update(med.id, { name: 'Con foto' });
+  expect(await push(api, ctx())).toMatchObject({ stopped: null });
+  expect(now()).toMatchObject({ name: 'Con foto', photoUri: 'file:///mia.jpg' });
+  expect(now().remote?.photoSent ?? null).toBeNull(); // la ficha dice que falta enviarla
+
+  medicationActions.update(med.id, { name: 'Con foto 2' });
+  await push(api, ctx());
+  expect(now().remote?.photoSent).toBe('file:///mia.jpg');
+  await read('2026-12-23T10:00:00.000Z');
+  expect(downloadPhoto).not.toHaveBeenCalled(); // es la que salió de aquí
+
+  await read('2026-12-23T11:00:00.000Z');
+  expect(downloadPhoto).toHaveBeenCalledTimes(1);
+  expect(now().photoUri).toBe('file:///bajada.jpg');
+  await read(null);
+  expect(now().photoUri).toBeNull(); // la quitaron desde otro celular
 });

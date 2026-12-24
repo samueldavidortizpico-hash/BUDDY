@@ -52,6 +52,15 @@ export const ROUTES = {
   getCheckins: 'GET /elders/{elderId}/checkins',
   getAlerts: 'GET /elders/{elderId}/alerts',
   putAlert: 'PUT /elders/{elderId}/alerts/{alertId}',
+  // Contrato 1.1.0 (`v11.ts`): solo si `GET /app-config` dice apiVersion >= 1.1.0
+  postPhoto: 'POST /elders/{elderId}/medications/{medId}/photo',
+  getPhoto: 'GET /elders/{elderId}/medications/{medId}/photo',
+  deletePhoto: 'DELETE /elders/{elderId}/medications/{medId}/photo',
+  requestLocation: 'POST /elders/{elderId}/location/request',
+  getLocation: 'GET /elders/{elderId}/location',
+  putMyLocation: 'PUT /me/location',
+  postInteractionCheck: 'POST /elders/{elderId}/interactions/checks',
+  putInteractionCheck: 'PUT /elders/{elderId}/interactions/checks/{checkId}',
 } as const;
 
 type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';

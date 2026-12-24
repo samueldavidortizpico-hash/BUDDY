@@ -1,8 +1,10 @@
 /** Perfil propio y vínculos. */
 import type { ApiClient } from './client';
+import { parseAlarm, type ServerAlarm } from './elders';
 import { isApiError } from './errors';
 import { bool, knownOrNull, list, nullable, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
+import { parseLocationRequest, type LocationRequest } from './v11';
 
 export type Locale = 'es' | 'en';
 /** ADMIN = cuidador principal. `null` = rol que no se reconoce: sin permisos. */
@@ -28,6 +30,12 @@ export interface Me extends Profile {
   deletionAt?: string | null;
   /** Solo el adulto mayor: el único celular que recibe sus avisos. `null` = ninguno. Ausente = el servidor no lo dijo. */
   activeDevice?: { deviceId: string } | null;
+  /** Solo el adulto mayor: hora de su pregunta diaria, para agendar el aviso en su celular. */
+  checkinTime?: string | null;
+  /** 1.1.0, solo el adulto mayor: para programar su alarma. */
+  alarmProfile?: ServerAlarm;
+  /** 1.1.0, solo el adulto mayor: le piden su posición. Se toma UNA y se envía. */
+  locationRequest?: LocationRequest | null;
 }
 /** `displayName`: de 1 a 80 caracteres. `timeZone`: nombre IANA. Lo que no se envía no cambia. */
 export interface MeInput {
@@ -52,6 +60,9 @@ const parseMe = object<Me>({
   })),
   activeDevice: (v) => (v === undefined ? undefined : parseDevice(v)), // ausente y `null` no son lo mismo
   deletionAt: optional(nullable(str)),
+  checkinTime: optional(nullable(str)),
+  alarmProfile: optional(parseAlarm),
+  locationRequest: optional(nullable(parseLocationRequest)),
 });
 
 /** `onWrongRole`: aquí ROLE_NOT_ALLOWED solo puede significar que se entró por el cliente del otro rol. */

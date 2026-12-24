@@ -1,10 +1,30 @@
 /** Adultos mayores: alta, contraseña temporal y perfil. Nunca guardar ni registrar `temporaryPassword`: se muestra y se olvida. */
 import type { ApiClient } from './client';
 import type { Locale, MeInput } from './me';
-import { num, nullable, object, oneOf, str } from './parse';
+import { bool, knownOrNull, list, nullable, num, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type Gender = 'FEMALE' | 'MALE' | 'OTHER' | 'UNDISCLOSED';
+
+/** 1.1.0: cómo suena la alarma de cada toma. Los minutos los calcula el servidor: se muestran, no se envían. */
+export interface ServerAlarm {
+  preset: 'NORMAL' | 'SUAVE' | 'INSISTENTE' | 'CUSTOM' | null;
+  rings: { ringMin: number; pauseMin: number }[];
+  caregiverNoticeMin: number;
+}
+export const parseAlarm = object<ServerAlarm>({
+  preset: knownOrNull('NORMAL', 'SUAVE', 'INSISTENTE', 'CUSTOM'),
+  rings: list(object<ServerAlarm['rings'][number]>({ ringMin: num, pauseMin: num })),
+  caregiverNoticeMin: num,
+});
+/** 1.1.0, solo al cuidador principal. Hacen falta las tres para usar IA. */
+export interface AiAccess {
+  /** El servidor la tiene abierta para esta cuenta. */
+  available: boolean;
+  /** Interruptor del cuidador principal. */
+  enabled: boolean;
+  consent: 'NONE' | 'GRANTED' | 'REVOKED' | null;
+}
 
 export interface ElderCreated {
   elderId: string;
@@ -25,9 +45,15 @@ export interface Elder {
   phone: string | null;
   /** Solo lo recibe el cuidador principal. */
   loginId: string | null;
+  /** Hora local de su pregunta diaria. `null` = apagada; ausente = el servidor no la dijo. */
+  checkinTime?: string | null;
+  /** Desde cuándo se borrará, si su cuidador principal lo pidió. */
+  deletionAt?: string | null;
+  alarmProfile?: ServerAlarm;
+  ai?: AiAccess;
 }
 /** Solo lo que cambia. `birthYear` 1900–2100, `notes` hasta 500, `phone` como `+573001234567`. El contrato no permite borrar un dato. */
-export type ElderPatch = Partial<MeInput & { gender: Gender; birthYear: number; notes: string; phone: string }>;
+export type ElderPatch = Partial<MeInput & { gender: Gender; birthYear: number; notes: string; phone: string; checkinTime: string | null; alarmProfile: { preset: 'NORMAL' | 'SUAVE' | 'INSISTENTE' }; aiEnabled: boolean }>;
 
 const parseCreated = object<ElderCreated>({ elderId: str, loginId: str, temporaryPassword: nullable(str) });
 const parseTemporary = object<{ temporaryPassword: string }>({ temporaryPassword: str });
@@ -41,6 +67,10 @@ const parseElder = object<Elder>({
   notes: nullable(str),
   phone: nullable(str),
   loginId: nullable(str),
+  checkinTime: optional(nullable(str)),
+  deletionAt: optional(nullable(str)),
+  alarmProfile: optional(parseAlarm),
+  ai: optional(object<AiAccess>({ available: bool, enabled: bool, consent: knownOrNull('NONE', 'GRANTED', 'REVOKED') })),
 });
 
 export function eldersApi(api: ApiClient, newId: () => string) {

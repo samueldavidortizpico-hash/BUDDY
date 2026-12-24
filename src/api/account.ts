@@ -17,6 +17,8 @@ export interface Entitlements {
   limits: { elders: number; family: number; nurses: number };
   /** 1.0.0, solo el cuidador: personas suyas que pasan del tope del plan. Recordar, confirmar, ayuda y alertas siguen igual. */
   pausedElderIds?: string[];
+  /** 1.1.0, solo el cuidador: cuenta de la fidelidad. `null` = nunca ha pagado. */
+  billing?: { period: 'MONTHLY' | 'ANNUAL'; paidInRow: number; freeMonthsLeft: number; cancelled: boolean } | null;
 }
 
 const parseFeatures = (v: unknown): Record<string, boolean> => {
@@ -29,6 +31,7 @@ const parseEntitlements = object<Entitlements>({
   features: parseFeatures,
   limits: object<Entitlements['limits']>({ elders: num, family: num, nurses: num }),
   pausedElderIds: optional(list(str)),
+  billing: optional(nullable(object<NonNullable<Entitlements['billing']>>({ period: oneOf('MONTHLY', 'ANNUAL'), paidInRow: num, freeMonthsLeft: num, cancelled: bool }))),
 });
 const parseDeletion = object<{ deletionAt: string }>({ deletionAt: str });
 /** El archivo tal cual: lo guarda la persona donde elija; la app no lo interpreta. */
@@ -55,5 +58,8 @@ export const accountApi = (api: ApiClient) => ({
   heartbeat: async (deviceId: string, granted: boolean): Promise<void> =>
     (await api.request({ ...route(ROUTES.heartbeat), body: { deviceId, notifPermission: granted ? 'GRANTED' : 'DENIED' }, parse: nothing })).data,
   /** Máximo 3 al día (`THROTTLED` después). Son datos de salud: no dejar copia en la caché. */
+  /** Cuidador principal, con consentimiento. Mismo tope de 3 al día. */
+  exportElder: async (elderId: string): Promise<Record<string, unknown>> =>
+    (await api.request({ ...route(ROUTES.exportElder, { elderId }), parse: parseExport, timeoutMs: 30_000 })).data,
   exportMe: async (): Promise<Record<string, unknown>> => (await api.request({ ...route(ROUTES.exportMe), parse: parseExport, timeoutMs: 30_000 })).data,
 });

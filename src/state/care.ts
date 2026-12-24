@@ -13,7 +13,7 @@ import type { HeartbeatKind, NotificationPermission } from '@/domain/verificatio
 import { db } from '@/infrastructure/local/db';
 import { createLocalHeartbeats } from '@/infrastructure/local/heartbeats';
 import { strings } from '@/i18n';
-import { cancelDoseNotifications } from '@/infrastructure/notifications';
+import { cancelDoseNotifications, silenceServerDose } from '@/infrastructure/notifications';
 import { atClock, formatClock, toClock, toISODate } from '@/utils/dates';
 
 import { actor, activeElderId } from './actions';
@@ -208,7 +208,9 @@ function closeDoseAlerts(dose: DoseEvent) {
 function recordCancellationFailure(elderId: string | null) {
   if (elderId) db.setDraft(currentUserId(), `doseSafety.cancellationFailed.${elderId}`, true);
 }
-function cancelNotices(dose: DoseEvent) {
+/** `answered: false` = la pospuso: calla lo que suena y deja los timbres que faltan. */
+function cancelNotices(dose: DoseEvent, answered = true) {
+  if (FEATURES.serverData) return void silenceServerDose(dose.id, answered).catch(() => recordCancellationFailure(dose.elderId));
   void cancelDoseNotifications(dose.medicationId, dose.date, dose.time).catch(() => recordCancellationFailure(dose.elderId));
 }
 function cancelDose(dose: DoseEvent, by: Role, patch: Partial<DoseEvent> = {}) {
@@ -276,7 +278,7 @@ export const doseActions = {
     const by = actingRole(dose.elderId);
     if (by === 'elder' && dose.elderId) beat(dose.elderId, 'answer');
     closeDoseAlerts(dose);
-    cancelNotices(dose);
+    cancelNotices(dose, false);
     return writeDose(dose, { status: 'snoozed', snoozedTo: snoozeTarget(new Date()), snoozeCount: dose.snoozeCount + 1, answeredBy: by, respondedAt: new Date().toISOString() }, 'snooze', by);
   },
   skip(doseId: string) {

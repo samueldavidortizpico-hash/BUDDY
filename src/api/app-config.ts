@@ -15,15 +15,19 @@ export interface PlanInfo {
   plan: PlanCode;
   features: Record<string, boolean>;
   limits: { elders: number; family: number; nurses: number };
+  /** 1.1.0: pesos enteros; `annual` es el total del año. Ausente = el servidor todavía no los publica. */
+  price?: { currency: string; monthly: number; annual: number };
 }
 export interface AppConfig {
   apiVersion: string;
   minAppVersion: { ios?: string; android?: string };
-  /** De menor a mayor. Sin precios: los pone la tienda. */
+  /** De menor a mayor. */
   plans: PlanInfo[];
   /** Por tipo: versión vigente del texto y sha256 del texto exacto (`null` = aún sin fijar). */
   consents: Record<string, { textVersion: string; sha256: string | null }>;
   payments: { enabled: boolean };
+  /** 1.1.0: `paidMonths` seguidos del plan mensual dan `freeMonths` sin cobro. */
+  loyalty?: { paidMonths: number; freeMonths: number };
 }
 
 const record =
@@ -34,7 +38,9 @@ const record =
   };
 
 const PLANS = ['GRATIS', 'PLUS', 'SALUD', 'FAMILIAR'] as const;
-const parsePlan = object<PlanInfo>({ plan: oneOf(...PLANS), features: record(bool), limits: object<PlanInfo['limits']>({ elders: num, family: num, nurses: num }) });
+const parsePlan = object<PlanInfo>({ plan: oneOf(...PLANS), features: record(bool), limits: object<PlanInfo['limits']>({ elders: num, family: num, nurses: num }),
+  price: optional(object<NonNullable<PlanInfo['price']>>({ currency: str, monthly: num, annual: num })),
+});
 /** Un plan que esta versión no conoce se descarta, no rompe la lectura (regla 3 del contrato). */
 const parsePlans = (v: unknown): PlanInfo[] => {
   if (!Array.isArray(v)) throw new ApiError('BAD_RESPONSE');
@@ -47,6 +53,7 @@ export const parseAppConfig = object<AppConfig>({
   plans: parsePlans,
   consents: record(object<{ textVersion: string; sha256: string | null }>({ textVersion: str, sha256: nullable(str) })),
   payments: object<AppConfig['payments']>({ enabled: bool }),
+  loyalty: optional(object<NonNullable<AppConfig['loyalty']>>({ paidMonths: num, freeMonths: num })),
 });
 
 const TIMEOUT_MS = 8_000;
@@ -73,6 +80,16 @@ export function getAppConfig(): Promise<AppConfig> {
     throw e;
   });
   return cached;
+}
+
+/** ¿El servidor ya habla el contrato 1.1.0? `null`: no se pudo saber (sin red). */
+export async function server11(): Promise<boolean | null> {
+  try {
+    const [major, minor] = (await getAppConfig()).apiVersion.split('.').map(Number);
+    return major > 1 || (major === 1 && minor >= 1);
+  } catch {
+    return null;
+  }
 }
 
 /** sha256 en hexadecimal del texto exacto que se mostró (contrato 1.0.0, `textHash` del consentimiento). */

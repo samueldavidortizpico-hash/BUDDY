@@ -13,7 +13,7 @@
  */
 import { parseStock, type Stock } from './care-plan';
 import type { ApiClient } from './client';
-import { list, nothing, num, object, oneOf, optional, str } from './parse';
+import { list, nothing, nullable, num, object, oneOf, optional, str } from './parse';
 import { route, ROUTES } from './routes';
 
 export type MedicationForm = 'TABLET' | 'CAPSULE' | 'SYRUP' | 'DROPS' | 'CREAM' | 'INJECTION' | 'PATCH' | 'OTHER';
@@ -66,7 +66,7 @@ export interface Medications {
   /** Zona del adulto mayor. Rige todas las horas. */
   timeZone: string;
   /** `stock`: solo si se cuentan sus existencias (contrato 0.15.0). */
-  medications: (Medication & { schedules: Schedule[]; stock?: Stock })[];
+  medications: (Medication & { schedules: Schedule[]; stock?: Stock; /** 1.1.0: cuándo se subió su foto; `null` = sin foto; ausente = servidor 1.0.0. */ photoAt?: string | null })[];
 }
 
 /** Una toma. Copia el medicamento de ese momento: el historial no cambia aunque luego se edite o se borre. */
@@ -124,7 +124,7 @@ const parseScheduleSaved = object<ScheduleSaved>({ ...schedule, appliesFrom: str
 const parseMedications = object<Medications>({
   configVersion: num,
   timeZone: str,
-  medications: list(object<Medications['medications'][number]>({ ...medication, schedules: list(object<Schedule>(schedule)), stock: optional(parseStock) })),
+  medications: list(object<Medications['medications'][number]>({ ...medication, schedules: list(object<Schedule>(schedule)), stock: optional(parseStock), photoAt: (v) => (v === undefined ? undefined : nullable(str)(v)) })),
 });
 const parseOccurrence = object<Occurrence>({
   occId: str,

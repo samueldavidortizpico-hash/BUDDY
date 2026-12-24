@@ -20,9 +20,9 @@ import type {
 } from '@/api';
 import { scheduleDays, scheduleTimes } from '@/domain/schedule';
 import { ALERT_KINDS, appointmentAddress, type Appointment, type CheckinAnswer, type DoseEvent, type DoseStatus, type DoseUnit, type Elder, type Gender, type MedForm, type Medication, type Weekday } from '@/domain/types';
+import { toE164 } from '@/domain/validation';
 
 const ALL_DAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
-const PHONE = /^\+[1-9]\d{6,14}$/;
 
 /** Lo que la sincronización escribe en un registro: el resto de `SyncMeta` lo pone ella. */
 export type Fields<T> = Omit<T, 'id' | 'ownerUserId' | 'elderId' | 'createdBy' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'syncStatus' | 'version' | 'remote'>;
@@ -165,15 +165,16 @@ const GENDER: Record<Gender, ServerGender> = { female: 'FEMALE', male: 'MALE', o
 export const displayName = (e: Pick<Elder, 'firstName' | 'lastName'>) => `${e.firstName} ${e.lastName}`.trim().slice(0, 80);
 
 /** Lo que el servidor guarda del perfil. Un dato vacío no se envía: el contrato no permite borrarlo. */
-export function toElderPatch(e: Elder): ElderPatch & { checkinTime: string | null } {
+export function toElderPatch(e: Elder): ElderPatch {
   const year = e.birthDate ? Number(e.birthDate.slice(0, 4)) : null;
-  const phone = e.phone?.replace(/[\s()-]/g, '');
+  const phone = e.phone ? toE164(e.phone) : null;
   return {
     displayName: displayName(e) || 'Sin nombre',
     gender: GENDER[e.gender],
     ...(year && year >= 1900 ? { birthYear: year } : {}),
-    ...(phone && PHONE.test(phone) ? { phone } : {}),
-    checkinTime: e.checkinTime,
+    ...(phone ? { phone } : {}),
+    // Solo si se cambió aquí: un celular que no la conocía borraba la del servidor (regla 10 del contrato).
+    ...(e.checkinTime !== (e.remote?.checkinTime ?? null) ? { checkinTime: e.checkinTime } : {}),
   };
 }
 
@@ -210,6 +211,7 @@ export function fromServerElder(s: ServerElder, local?: Elder): Fields<Elder> {
     lastName: sameName ? local!.lastName : rest.join(' '),
     ...(gender ? { gender } : {}),
     ...(s.phone ? { phone: s.phone } : {}),
+    ...(s.checkinTime !== undefined ? { checkinTime: s.checkinTime } : {}),
   };
 }
 

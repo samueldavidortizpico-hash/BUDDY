@@ -92,9 +92,9 @@ const parseContact = object<{ contact: TrustedContact | null }>({
 });
 
 export const alertsApi = (api: ApiClient) => ({
-  /** Adulto mayor. `key`: un UUID por pulsación; repetirlo no avisa dos veces. Hasta 15 s: es lo más urgente. */
+  /** Adulto mayor. `key`: un UUID por pulsación; repetirlo no avisa dos veces. Hasta 25 s: el servidor puede tardar 20. */
   requestHelp: async (key: string): Promise<HelpResult> =>
-    (await api.request({ ...route(ROUTES.help), headers: { 'Idempotency-Key': key }, parse: parseHelp, timeoutMs: 15_000 })).data,
+    (await api.request({ ...route(ROUTES.help), headers: { 'Idempotency-Key': key }, parse: parseHelp, timeoutMs: 25_000 })).data,
   /** Adulto mayor: chequeo de hoy o de ayer (su día local). Repetirlo reemplaza. Solo `q3: 'YES'` avisa. */
   saveCheckin: async (date: string, answers: CheckinAnswers): Promise<Checkin> =>
     (await api.request({ ...route(ROUTES.putCheckin, { date }), body: { answers }, parse: parseCheckin })).data,
