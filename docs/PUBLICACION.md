@@ -37,6 +37,22 @@ abre, que inicia sesión y que llegan los avisos. Después, quitar la excepción
 
 **Hoy preview y production fallan a propósito:** `buddy-prod` no existe y sus variables están vacías (`buddy-backend/config/app/prod.env`).
 
+### Pendiente para después de la primera prueba en celular (Samuel, 2026-12-23)
+
+**1. Actualizar Expo.** `expo-doctor` avisa de 20 paquetes. No se tocan antes de esa prueba, para no cambiar dos cosas a la vez.
+
+- Suben de versión menor, revisar su CHANGELOG: `expo` 58.0.26 → 58.1.5, `expo-router` 58.0.32 → 58.1.2, `react-native-screens` 4.30.1 → 4.31.0.
+- Solo parche, base: `react-native` 0.88.1 → 0.88.2, `react-native-worklets` 0.13.0 → 0.13.3, `jest-expo` 58.0.15 → 58.0.18.
+- Solo parche, módulos: `expo-blur` → 58.0.7, `expo-camera` → 58.0.15, `expo-crypto` → 58.0.9, `expo-dev-client` → 58.0.23,
+  `expo-file-system` → 58.0.18, `expo-glass-effect` → 58.0.6, `expo-image` → 58.0.19, `expo-linking` → 58.0.18, `expo-location` → 58.0.24,
+  `expo-notifications` → 58.1.12, `expo-secure-store` → 58.0.4, `expo-splash-screen` → 58.0.16, `expo-sqlite` → 58.0.20, `expo-status-bar` → 58.0.6.
+
+Cómo: `npx expo install --fix`, luego lint, typecheck, jest y `npx expo-doctor`. Cambia código nativo: exige otra build y repetir alarma, avisos,
+cámara y base cifrada en el celular. La lista es del 2026-12-23; volver a sacarla con `npx expo install --check`.
+
+**2. Asistente con IA.** No entra en la primera build de 1.1.0: sigue el chat local. Se conecta en una segunda, cuando el backend tenga la IA
+funcionando en dev (`docs/backend/contrato-para-app.md`, H).
+
 ## 3. Avisos (FCM y APNs) — pasos para Samuel
 
 Las credenciales viven en EAS y Firebase, **nunca en el repo** (`google-services.json` está en `.gitignore`).
