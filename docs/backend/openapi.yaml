@@ -5,7 +5,7 @@ openapi: 3.0.3
 # obligatorio en cada ruta protegida y se escribe en una sola línea.
 info:
   title: BUDDY API
-  version: 1.0.0
+  version: 1.1.0
   description: Primer corte, etapa 2 (entregas D, E y F), etapa 3 (ayuda y alertas, con envío simulado) y etapa 4 (chequeo diario y latido del celular). Sin CORS. Rutas protegidas con access token de Cognito (Bearer).
 servers:
   - url: https://{apiId}.execute-api.us-east-2.amazonaws.com
@@ -25,6 +25,62 @@ components:
         Cliente de cuidadores: sin rotación, se refresca con REFRESH_TOKEN_AUTH. Cliente de adultos mayores: solo SRP,
         refresh de 365 días con rotación (GetTokensFromRefreshToken). Flujo completo y errores: docs/api-dev.md.
   schemas:
+    InteractionCheck:
+      type: object
+      required: [checkId, status, checkedAt, notice, checked, findings]
+      properties:
+        checkId: { type: string, format: uuid }
+        status: { type: string, enum: [COMPLETE, PARTIAL, UNAVAILABLE], description: "COMPLETE = hubo etiqueta para todos. PARTIAL = faltó alguno. UNAVAILABLE = de ninguno." }
+        checkedAt: { type: string, format: date-time }
+        notice: { type: string, description: Mostrarlo siempre. }
+        checked:
+          type: array
+          items:
+            type: object
+            required: [medId, name, coverage, ingredients]
+            properties:
+              medId: { type: string, nullable: true }
+              name: { type: string }
+              coverage: { type: string, enum: [LABEL, NO_LABEL, UNKNOWN, FAILED], description: "UNKNOWN = no reconocimos el nombre. NO_LABEL = sin etiqueta en la fuente. FAILED = no se pudo consultar. Solo LABEL cuenta como revisado." }
+              ingredients: { type: array, items: { type: string } }
+        findings:
+          type: array
+          items:
+            type: object
+            required: [findingId, kind, medicines, severity, section, quote, summary, source]
+            properties:
+              findingId: { type: string, format: uuid }
+              kind: { type: string, enum: [INTERACTION, SAME_INGREDIENT] }
+              medicines: { type: array, items: { type: object, properties: { medId: { type: string, nullable: true }, name: { type: string } } } }
+              severity: { type: string, enum: [BOXED_WARNING, CONTRAINDICATED, WARNING, NOT_STATED], description: "El apartado de la etiqueta, no una opinión nuestra." }
+              section: { type: string }
+              quote: { type: string, description: "Texto literal de la fuente, en inglés." }
+              summary:
+                type: object
+                nullable: true
+                description: "null = mostrar la cita. Si viene, rotularlo «Resumen hecho con IA»."
+                properties: { text: { type: string }, mechanism: { type: string, nullable: true }, by: { type: string, enum: [AI] } }
+              source: { type: object, properties: { name: { type: string }, id: { type: string }, version: { type: string }, date: { type: string }, url: { type: string }, consultedAt: { type: string } } }
+    AssistantAction:
+      type: object
+      required: [type]
+      description: Mismos nombres y campos que AssistantAction de la app (docs/contrato-para-app.md, parte H).
+      properties:
+        type: { type: string, enum: [add_medication, add_appointment, add_note_for_elder, set_water_goal, add_meal_reminder, set_checkin_time, add_activity_goal] }
+    Proposal:
+      type: object
+      required: [proposalId, status, expiresAt, action, missing]
+      properties:
+        proposalId: { type: string, format: uuid }
+        status: { type: string, enum: [OPEN] }
+        expiresAt: { type: string, format: date-time }
+        action: { $ref: "#/components/schemas/AssistantAction" }
+        missing:
+          type: array
+          items:
+            type: object
+            required: [field, question, quickReplies, optional]
+            properties: { field: { type: string }, question: { type: string }, quickReplies: { type: array, items: { type: string } }, optional: { type: boolean } }
     Error:
       type: object
       required: [code, message, requestId]
@@ -33,7 +89,8 @@ components:
           type: string
           enum: [UNAUTHORIZED, PROFILE_NOT_FOUND, NOT_FOUND, INVALID_BODY, INVALID_PUSH_TOKEN,
                  DEVICE_LIMIT_REACHED, CONFLICT, ROLE_NOT_ALLOWED, CONSENT_PENDING, PLAN_REQUIRED, PLAN_LIMIT_REACHED, THROTTLED,
-                 INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, OCCURRENCE_FUTURE_DAY, INTERNAL]
+                 INVITE_INVALID, INVITE_LIMIT_REACHED, VERSION_CONFLICT, CARE_LIMIT_REACHED, OCCURRENCE_FUTURE_DAY, PRIMARY_OF_ELDER, INTERNAL,
+                 AI_DISABLED, AI_CONSENT_PENDING, AI_UNAVAILABLE, LOCATION_CONSENT_PENDING, LOCATION_NOT_REQUESTED]
         message: { type: string }
         requestId: { type: string }
     Link:
@@ -77,6 +134,42 @@ components:
                 deviceId: { type: string, format: uuid }
                 registeredAt: { type: string, format: date-time }
             checkinTime: { type: string, nullable: true, example: "09:30", description: "Solo para el adulto mayor: hora local a la que su celular le recuerda el chequeo diario con un aviso local. null = sin recordatorio." }
+            alarmProfile: { $ref: "#/components/schemas/AlarmProfile" }
+            locationRequest:
+              oneOf: [{ $ref: "#/components/schemas/LocationRequest" }, { type: "null" }]
+              description: "1.1.0. Solo para el adulto mayor: le piden su posición. El celular toma una y la envía con PUT /me/location."
+    LocationRequest:
+      type: object
+      required: [requestedAt, expiresAt]
+      properties:
+        requestedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: 15 minutos después. }
+    AlarmRing:
+      type: object
+      additionalProperties: false
+      required: [ringMin, pauseMin]
+      properties:
+        ringMin: { type: integer, minimum: 1, maximum: 15 }
+        pauseMin: { type: integer, minimum: 0, maximum: 15, description: "En el último toque, 0." }
+    AlarmProfile:
+      type: object
+      description: >
+        1.1.0. Cómo suena la alarma de cada toma en el celular del adulto mayor (la programa la app) y, desde la hora de la toma, a qué
+        minuto avisa el servidor. Sin perfil elegido, NORMAL. En GET /me viene solo para el adulto mayor.
+      required: [preset, rings, elderReminderMin, caregiverNoticeMin, teamNoticeMin]
+      properties:
+        preset: { type: string, enum: [NORMAL, SUAVE, INSISTENTE, CUSTOM] }
+        rings: { type: array, items: { $ref: "#/components/schemas/AlarmRing" } }
+        elderReminderMin: { type: integer, example: 15, description: "Recordatorio push al adulto mayor." }
+        caregiverNoticeMin: { type: integer, example: 28, description: "Se abre la alerta UNCONFIRMED y se avisa al ADMIN." }
+        teamNoticeMin: { type: integer, example: 38, description: "Aviso a FAMILY y NURSE." }
+    AlarmProfileIn:
+      type: object
+      additionalProperties: false
+      required: [preset]
+      properties:
+        preset: { type: string, enum: [NORMAL, SUAVE, INSISTENTE, CUSTOM] }
+        rings: { type: array, minItems: 1, maxItems: 4, items: { $ref: "#/components/schemas/AlarmRing" }, description: "Solo con CUSTOM, y obligatorio. La suma de todo, de 10 a 45 min." }
     MeIn:
       type: object
       additionalProperties: false
@@ -98,8 +191,9 @@ components:
             POST /elders/{elderId}/temporary-password. Vence a las 24 h; Cognito exige cambiarla (NEW_PASSWORD_REQUIRED).
     Elder:
       type: object
-      required: [elderId, displayName, locale, timeZone, gender, birthYear, notes, phone, checkinTime, deletionAt]
+      required: [elderId, displayName, locale, timeZone, gender, birthYear, notes, phone, checkinTime, alarmProfile, deletionAt]
       properties:
+        alarmProfile: { $ref: "#/components/schemas/AlarmProfile" }
         deletionAt: { type: string, format: date-time, nullable: true, description: "null, o desde cuándo se borrará la cuenta porque la pidió su ADMIN. Lo ven todos los vinculados." }
         elderId: { type: string }
         displayName: { type: string }
@@ -111,6 +205,15 @@ components:
         phone: { type: string, nullable: true, description: E.164. Solo lo ven los vinculados; nunca va en push ni en logs. }
         checkinTime: { type: string, nullable: true, example: "09:30", description: "Hora local del adulto mayor para recordarle el chequeo diario. null = sin recordatorio." }
         loginId: { type: string, nullable: true, description: Solo para el ADMIN. }
+        ai:
+          type: object
+          description: "1.1.0. Solo para el ADMIN. Hacen falta available, enabled y consent GRANTED; assistant = además hay chat."
+          required: [available, assistant, enabled, consent]
+          properties:
+            available: { type: boolean, description: "Abierta para esta cuenta. En prod, solo cuentas de prueba." }
+            assistant: { type: boolean }
+            enabled: { type: boolean }
+            consent: { type: string, enum: [NONE, GRANTED, REVOKED] }
         helpFirstName: { type: string, nullable: true, description: "Solo para el ADMIN. Nombre de pila que sale en el aviso de ayuda; null = texto genérico." }
         sessionExpiresAt: { type: string, format: date-time, nullable: true, description: "Solo para el ADMIN, también sin consentimiento. Cuándo vence la sesión del celular del adulto mayor: 365 días después de iniciarla. Se le avisa 30, 7 y 1 día antes. null = aún no hubo latido." }
         activeDevice:
@@ -138,6 +241,8 @@ components:
         notes: { type: string, maxLength: 500 }
         phone: { type: string, pattern: "^\\+[1-9]\\d{6,14}$" }
         checkinTime: { type: string, nullable: true, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: "null apaga el recordatorio del chequeo." }
+        alarmProfile: { $ref: "#/components/schemas/AlarmProfileIn" }
+        aiEnabled: { type: boolean, description: "1.1.0. Interruptor de la IA. Apagada por defecto." }
         helpFirstName: { type: string, nullable: true, maxLength: 20, pattern: "^\\p{L}[\\p{L}\\p{M}'’ -]{0,19}$", example: Luis, description: "Nombre de pila para el aviso de ayuda, visible en la pantalla bloqueada de los cuidadores. Solo letras, espacios, guion y apóstrofo. null lo apaga." }
     Consent:
       type: object
@@ -281,6 +386,7 @@ components:
         doseUnit: { type: string, enum: [UNIT, ML, DROPS, APPLICATION] }
         instructions: { type: string }
         status: { type: string, enum: [ACTIVE, PAUSED] }
+        photoAt: { type: [string, "null"], format: date-time, description: "1.1.0. Solo en GET …/medications. Cuándo se pidió subir su foto; null = sin foto. Si cambia, volver a pedirla." }
         version: { type: integer }
         updatedAt: { type: string, format: date-time }
     Schedule:
@@ -432,6 +538,14 @@ components:
       properties:
         plan: { type: string, enum: [GRATIS, PLUS, SALUD, FAMILIAR] }
         validUntil: { type: [string, "null"], format: date-time, description: "Solo para el cuidador. Puede estar en el pasado: entonces plan es GRATIS." }
+        billing:
+          type: [object, "null"]
+          description: "1.1.0. Solo para el cuidador. Cuenta de la fidelidad; null si nunca ha pagado (hoy, todos: el cobro está apagado)."
+          properties:
+            period: { type: string, enum: [MONTHLY, ANNUAL] }
+            paidInRow: { type: integer, description: Meses seguidos pagados del plan mensual. Vuelve a 0 al ganar los gratis. }
+            freeMonthsLeft: { type: integer }
+            cancelled: { type: boolean }
         pausedElderIds: { type: array, items: { type: string }, description: "0.23.0. Solo para el cuidador: adultos mayores suyos que pasan del tope del plan (los más nuevos). No usan funciones de plan (PLAN_REQUIRED); recordar, confirmar, ayuda y alertas siguen igual y nada se borra." }
         features:
           type: object
@@ -574,8 +688,8 @@ components:
       name: type
       in: path
       required: true
-      description: CARE_DATA = compartir sus datos. TRUSTED_CONTACT = que se avise a su contacto de confianza (0.21.0).
-      schema: { type: string, enum: [CARE_DATA, TRUSTED_CONTACT] }
+      description: CARE_DATA = compartir sus datos. TRUSTED_CONTACT = que se avise a su contacto de confianza (0.21.0). LOCATION = su última posición cuando se la pidan; AI = usar inteligencia artificial (1.1.0). LOCATION y AI necesitan además CARE_DATA.
+      schema: { type: string, enum: [CARE_DATA, TRUSTED_CONTACT, LOCATION, AI] }
 paths:
   /health:
     get:
@@ -603,7 +717,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [apiVersion, minAppVersion, plans, consents, payments]
+                required: [apiVersion, minAppVersion, plans, loyalty, consents, payments]
                 properties:
                   apiVersion: { type: string, description: Versión de este contrato. }
                   minAppVersion:
@@ -612,13 +726,18 @@ paths:
                     properties: { ios: { type: string }, android: { type: string } }
                   plans:
                     type: array
-                    description: "Catálogo: qué incluye y cuánto admite cada plan, de menor a mayor. Sin precios: los pone la tienda."
+                    description: "Catálogo: qué incluye, cuánto admite y cuánto cuesta cada plan, de menor a mayor."
                     items:
                       type: object
                       properties:
                         plan: { type: string, enum: [GRATIS, PLUS, SALUD, FAMILIAR] }
+                        price: { type: object, description: "1.1.0. Pesos enteros, para mostrar. annual es el total del año.", properties: { currency: { type: string, example: COP }, monthly: { type: integer }, annual: { type: integer } } }
                         features: { type: object, additionalProperties: { type: boolean } }
                         limits: { type: object, properties: { elders: { type: integer }, family: { type: integer }, nurses: { type: integer } } }
+                  loyalty:
+                    type: object
+                    description: "1.1.0. paidMonths meses seguidos pagando el plan mensual dan freeMonths meses sin cobro; después se vuelve a cobrar. Se cancela cuando se quiera."
+                    properties: { paidMonths: { type: integer }, freeMonths: { type: integer } }
                   consents:
                     type: object
                     description: "Por tipo (CARE_DATA, TRUSTED_CONTACT): textVersion vigente y sha256 del texto exacto (null = aún sin fijar). Si el aceptado es otro, needsRenewal en GET /me/consents/{type}."
@@ -1139,6 +1258,142 @@ paths:
           description: Escritura concurrente (CONFLICT); reintentar.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/medications/{medId}/photo:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { $ref: "#/components/parameters/medId" }
+    post:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Pide dónde subir la foto del medicamento o de su caja. Reemplaza la que hubiera. Queda auditado."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contentType, sizeBytes]
+              properties:
+                contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+                sizeBytes: { type: integer, minimum: 1, maximum: 1048576, description: Tamaño exacto del archivo. El depósito rechaza otro. }
+      responses:
+        "200":
+          description: Hacer PUT a uploadUrl con esas cabeceras exactas, antes de expiresAt (5 min). No es una ruta de esta API y no lleva Authorization.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploadUrl, headers, expiresAt]
+                properties:
+                  uploadUrl: { type: string, format: uri }
+                  headers: { type: object, additionalProperties: { type: string } }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    get:
+      x-authz: { ADMIN: allow, FAMILY: consent, NURSE: consent, ELDER: consent }
+      summary: "1.1.0. URL para ver la foto, válida 5 min. 404 si no hay."
+      responses:
+        "200":
+          description: "Si la subida no terminó, esa URL responde 404: tratarla como sin foto. No guardar la URL."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, contentType, expiresAt]
+                properties:
+                  url: { type: string, format: uri }
+                  contentType: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: PROFILE_NOT_FOUND o CONSENT_PENDING., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+    delete:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Borra la foto. Idempotente. También se borra sola al eliminar el medicamento o la cuenta."
+      responses:
+        "204": { description: Borrada, o no había }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/location/request:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    post:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. El ADMIN pide UNA posición al celular del adulto mayor. Plan PLUS y consentimiento LOCATION. Queda auditado."
+      description: Vale 15 minutos. Repetirla mientras sigue abierta devuelve la misma y no avisa otra vez. Máximo 12 nuevas al día por adulto mayor.
+      responses:
+        "202":
+          description: Pedida. No dice que el celular la haya visto.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/LocationRequest"
+                  - type: object
+                    required: [notice]
+                    properties: { notice: { type: string, enum: [SENT, NO_DEVICES, PENDING], description: "Qué pasó con el aviso a su celular. SENT = enviado, nunca recibido." } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "PROFILE_NOT_FOUND, CONSENT_PENDING, LOCATION_CONSENT_PENDING o PLAN_REQUIRED.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/location:
+    parameters: [{ $ref: "#/components/parameters/elderId" }]
+    get:
+      x-authz: { ADMIN: consent, FAMILY: consent, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Última posición conocida, con su antigüedad. Se guarda solo una, 7 días."
+      responses:
+        "200":
+          description: "location null = no hay posición; nunca es la de ahora, es la última que envió."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [location, pendingRequest]
+                properties:
+                  location:
+                    type: [object, "null"]
+                    required: [lat, lng, accuracyM, at, ageMin]
+                    properties:
+                      lat: { type: number }
+                      lng: { type: number }
+                      accuracyM: { type: integer }
+                      at: { type: string, format: date-time }
+                      ageMin: { type: integer, description: Minutos desde que el celular la tomó. Mostrarlo siempre. }
+                  pendingRequest: { oneOf: [{ $ref: "#/components/schemas/LocationRequest" }, { type: "null" }] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "PROFILE_NOT_FOUND, CONSENT_PENDING o LOCATION_CONSENT_PENDING.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /me/location:
+    put:
+      x-authz: { ADMIN: 403, FAMILY: 403, NURSE: 403, ELDER: allow }
+      summary: "1.1.0. El celular del adulto mayor responde a la petición abierta con una posición."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lat, lng, accuracyM, at]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+                accuracyM: { type: number, minimum: 0, maximum: 100000 }
+                at: { type: string, format: date-time, description: Cuándo la tomó el celular. No más de 7 días ni en el futuro. }
+      responses:
+        "204": { description: Guardada. La anterior se reemplaza. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Sin perfil (PROFILE_NOT_FOUND) o no es un adulto mayor (ROLE_NOT_ALLOWED)., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "LOCATION_NOT_REQUESTED: no hay petición abierta (venció, ya se respondió o retiró el permiso). Descartar la posición; no reintentar.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/Throttled" }
   /elders/{elderId}/medications/{medId}/stock:
     parameters:
       - { $ref: "#/components/parameters/elderId" }
@@ -1524,4 +1779,138 @@ paths:
         "409":
           description: CONFLICT, escrituras concurrentes; reintentar.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/interactions/checks:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+    post:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Busca avisos entre los medicamentos activos en etiquetas oficiales (openFDA). Exige IA abierta, encendida y aceptada, y plan SALUD o más."
+      description: >
+        Cada aviso cita literalmente la etiqueta. No encontrar nada NO significa que sea seguro: mostrar siempre notice, y qué medicamentos no se
+        pudieron revisar (coverage distinto de LABEL). Tope: 10 por persona al día.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                candidate: { type: string, minLength: 1, maxLength: 80, description: Un medicamento que aún no se ha guardado. }
+      responses:
+        "200":
+          description: La revisión, que queda guardada tal cual un año
+          content: { application/json: { schema: { $ref: "#/components/schemas/InteractionCheck" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "PROFILE_NOT_FOUND, CONSENT_PENDING, AI_CONSENT_PENDING, AI_DISABLED o PLAN_REQUIRED.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+        "503": { description: "AI_UNAVAILABLE: no se pudo consultar la fuente. Nunca mostrarlo como sin interacciones.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /elders/{elderId}/interactions/checks/{checkId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: checkId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Deja constancia de que el ADMIN vio el resultado o de que va a consultar. Se puede repetir."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action: { type: string, enum: [SEEN, WILL_CONSULT] }
+      responses:
+        "204": { description: Anotado }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+  /elders/{elderId}/assistant/messages:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+    post:
+      x-authz: { ADMIN: consent, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Mensaje al asistente. Explica la app o propone acciones; nunca las hace. Tope: 30 por persona al día."
+      description: >
+        Una urgencia se contesta siempre (kind URGENT), sin IA, sin plan y sin consentimiento. Las preguntas médicas se rechazan (REFUSAL).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 500 }
+                history:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [role, text]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      text: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        "200":
+          description: La respuesta
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messageId, kind, reply, proposals]
+                properties:
+                  messageId: { type: string, format: uuid }
+                  kind: { type: string, enum: [ANSWER, PROPOSAL, REFUSAL, URGENT] }
+                  reply: { type: string }
+                  proposals: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/Proposal" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "PROFILE_NOT_FOUND, CONSENT_PENDING, AI_CONSENT_PENDING, AI_DISABLED o PLAN_REQUIRED.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/Throttled" }
+        "503": { description: "AI_UNAVAILABLE: el modelo no respondió, o se llegó al tope de gasto del mes.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /elders/{elderId}/assistant/proposals/{proposalId}:
+    parameters:
+      - { $ref: "#/components/parameters/elderId" }
+      - { name: proposalId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      x-authz: { ADMIN: allow, FAMILY: 404, NURSE: 404, ELDER: 404 }
+      summary: "1.1.0. Confirmar, cancelar o deshacer una propuesta. Solo lleva la cuenta: la app ejecuta por las rutas normales."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [CONFIRMED, CANCELLED, UNDONE] }
+      responses:
+        "200":
+          description: El estado y la acción guardada, que es la que la app debe ejecutar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [proposalId, status, action]
+                properties:
+                  proposalId: { type: string, format: uuid }
+                  status: { type: string, enum: [CONFIRMED, CANCELLED, UNDONE] }
+                  action: { $ref: "#/components/schemas/AssistantAction" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "CONFLICT: venció (1 h) o ya se decidió otra cosa.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { $ref: "#/components/responses/Throttled" }

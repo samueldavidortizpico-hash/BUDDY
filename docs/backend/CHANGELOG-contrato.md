@@ -5,7 +5,9 @@ sube el primero (2.0.0) y se avisa antes, con las dos versiones conviviendo. La 
 
 | Versión | Fecha | Qué cambió |
 |---|---|---|
+| **1.1.0** (en construcción) | 2026-12-23 | Solo añade: precios y fidelidad, `alarmProfile`, foto del medicamento, última posición, consentimientos `LOCATION` y `AI`, revisión de interacciones y asistente. Detalle: sección "1.1.0" de `contrato-para-app.md`. Cambia un tiempo: sin perfil elegido, los avisos de una toma sin confirmar pasan de 10/30/40 a 15/28/38 min |
 | **1.0.0** | 2026-12-20 | **Estable.** Mismo contenido que 0.23.0; desde aquí rige la regla de arriba. Guía para la app: `contrato-para-app.md` |
+| 1.0.0, corrección | 2026-12-22 | Solo el documento: `PRIMARY_OF_ELDER` (409 de `DELETE /me`) faltaba en la lista de `Error.code`. El servidor ya lo devolvía |
 | 0.23.0 | 2026-12-19 | Ayuda repetida a los 2 y 5 min; alerta `CAREGIVER_NO_DEVICE`; `hasDevice` y `paused` en vínculos; `pausedElderIds` en `/me/entitlements`; `GET /app-config` (pública); `textHash`, `currentTextVersion` y `needsRenewal` en consentimientos |
 | 0.22.0 | 2026-12-17 | Tope de 120 peticiones por minuto y cuenta (`429 THROTTLED` con `Retry-After`); ayuda, confirmar toma y latido no cuentan |
 | 0.21.0 | 2026-12-17 | Contacto de confianza (3 rutas), con consentimiento propio del adulto mayor |

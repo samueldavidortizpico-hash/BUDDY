@@ -434,8 +434,8 @@ PUT /elders/{elderId}/alerts/{alertId}      { "status": "SEEN" }  o  { "status":
   alerta de hace menos de 2 min y no se avisó otra vez.
 - **`notice`:** `SENT` significa *enviado*. La app no debe decir "recibido" ni "ya vienen". Con `NO_DEVICES`, `PENDING`, `NO_CONSENT` o sin
   red, ofrecer llamar por teléfono.
-- **Cuándo se avisa de una dosis sin respuesta:** 10 min al adulto mayor, 30 al ADMIN (ahí se abre la alerta), 40 a FAMILY y NURSE. Si
-  alguien la atiende antes de los 40, no hay tercer aviso. Varias tomas a la misma hora son una sola alerta.
+- **Cuándo se avisa de una dosis sin respuesta:** según el perfil de alarma de esa persona (`src/shared/alarm.ts`). Con NORMAL, el de quien no elige: 15 min al adulto mayor, 28 al ADMIN (ahí se abre la alerta), 38 a FAMILY y NURSE. Si
+  alguien la atiende antes del tercero, ese ya no se envía. Varias tomas a la misma hora son una sola alerta.
 - **Al abrir una alerta**, enviar `SEEN`. El botón "Me encargo" envía `ACKED`.
 - **Atender no marca la dosis.** `pendingDoses` dice cuántas siguen sin respuesta. Para marcarlas, `PUT …/occurrences/{occId}`.
 - **`state`:** `OPEN`, `ACKED` (alguien se encarga) o `RESOLVED` (ya no quedan tomas sin respuesta a esa hora).
