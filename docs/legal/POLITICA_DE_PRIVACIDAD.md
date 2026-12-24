@@ -197,5 +197,9 @@ te lo diremos en la app y te pediremos autorización de nuevo cuando la ley lo e
    texto ya resume esta política.
 6. **Al conectar el servidor**, antes de activarlo: publicar la sección 3B, ajustar las que dependen de ella y pedir el
    consentimiento nuevo dentro de la app.
-7. **Preguntas para el abogado:** base legal para guardar datos de salud en Estados Unidos; en esta versión el adulto mayor no autoriza nada
+7. **Textos nuevos por aprobar (2026-12-23):** `CARE_DATA_TEXT` (cambió), posición e inteligencia artificial (`CONSENT_TEXT` en
+   `src/features/elder/server-consents.tsx`) y la política dentro de la app con servidor (`strings.legal.privacyServer`).
+   **Hay que unificar el de inteligencia artificial:** el borrador del backend (`docs/legal/consentimiento-ia-borrador.md`) nombra a Amazon y a Anthropic,
+   dice que los datos van a Estados Unidos e incluye el chat; el de la app no. El que se apruebe debe ser el mismo en los dos lados.
+8. **Preguntas para el abogado:** base legal para guardar datos de salud en Estados Unidos; en esta versión el adulto mayor no autoriza nada
    dentro de la app: si basta que el familiar declare su autorización o hace falta prueba de ella; plazos de conservación; y datos de terceros (contactos).

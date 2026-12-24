@@ -33,3 +33,11 @@ Las medidas y muestras hexadecimales de cada descripcion.md se obtuvieron sobre 
 - originales/04-bienestar.png
 - originales/05-familia.png
 - originales/06-bienvenido.png
+
+## Cómo reemplazar las ilustraciones por las grandes
+
+La app usa las de `assets/onboarding/`: miden unos 146 × 184 px y se muestran **a su tamaño nítido, sin estirarlas**. Para cambiarlas:
+
+1. Exportar cada una en PNG con fondo transparente, sin texto, de **1.200 px de alto** o más y con la misma proporción (cerca de 4:5).
+2. Guardarlas con el mismo nombre: `companero.png`, `rutinas.png`, `bienestar.png` y `familia.png`.
+3. No hay que tocar código: `src/features/onboarding/hero.tsx` lee el tamaño y la ilustración crece hasta llenar su espacio. Entran en la siguiente build.

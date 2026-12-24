@@ -106,7 +106,8 @@ Siempre con datos [PRUEBA], sin nombres ni medicamentos reales. Sin barras de es
 | Política publicada en URL https y en `EXPO_PUBLIC_PRIVACY_URL` | ⬜ Base en `docs/legal/POLITICA_DE_PRIVACIDAD.md`. **Desactualizada:** su sección 5 dice que no hay servidor propio; con AWS hay que publicar la 3B y revisarla entera | A + S | **B** |
 | URL web para **pedir el borrado de la cuenta** (Google lo exige además del borrado dentro de la app) | ⬜ Página simple con el correo de soporte y los pasos; en la app ya existe (7 días para cancelar) | S | **B** |
 | Términos y condiciones | ⬜ Borrador | A | **B** |
-| Consentimiento del adulto mayor (Ley 1581, datos sensibles) | ✅ En la app, con texto versionado y su sha256 (`CARE_DATA_TEXT`, `TRUSTED_CONTACT_TEXT`). ⬜ El backend debe fijar esos hashes en `/app-config` y el abogado aprobar los textos | A + S | **B** |
+| Texto de privacidad dentro de la app | ✅ Con servidor ya dice dónde están los datos (`strings.legal.privacyServer`); antes decía "solo en este teléfono". ⬜ Es un borrador: falta el abogado. Está en el registro y en Ajustes | A | **B** |
+| Consentimiento del adulto mayor (Ley 1581, datos sensibles) | ✅ En la app, con texto versionado y su sha256 (`CARE_DATA_TEXT`, que cambió el 2026-12-23; `TRUSTED_CONTACT_TEXT`; y los nuevos de posición e inteligencia artificial, `CONSENT_TEXT`). ⬜ El backend debe fijar esos hashes en `/app-config` y el abogado aprobar los textos | A + S | **B** |
 | Correo y página de soporte | ⬜ | S | **B** |
 | Cuenta de Google Play **de organización** (apps de salud) y Apple Developer de empresa | ⬜ | S | **B** |
 
@@ -125,8 +126,8 @@ Venta de datos, publicidad, analítica o rastreo: **no**.
 | Salud y actividad física → Salud | Medicamentos, horarios, tomas confirmadas, existencias, citas, respuestas de la pregunta diaria, pedidos de ayuda | Sí | Sí | Funcionalidad |
 | IDs del dispositivo u otros | Identificador de instalación y token de avisos de Expo | Sí | Sí | Funcionalidad (avisos) |
 | Actividad en la app | Última señal del celular y si tiene los avisos encendidos (latido) | Sí | Sí | Funcionalidad (aviso "no podemos verificar") |
-| Fotos | Foto del envase | **No**: se queda en el celular | | |
-| Ubicación, contactos, audio, mensajes, archivos, navegación | — | **No** | | |
+| Fotos | Foto del envase | **No** hoy. **Sí** cuando se despliegue el contrato 1.1.0 (depósito privado) | No | Funcionalidad |
+| Ubicación, contactos, audio, mensajes, archivos, navegación | — | **No**: la ubicación está encendida solo en `pruebas`. Si se enciende en la tienda: aproximada y precisa, a petición, 7 días | | |
 | Información de la app y rendimiento | Sin reporte de fallos hoy | **No** | | |
 
 **¿Se comparte con terceros?** Con proveedores que trabajan para BUDDY (AWS, Expo y Google/Apple para entregar avisos): no cuenta
@@ -139,6 +140,7 @@ como *Salud → compartido → funcionalidad* (criterio conservador; que lo conf
 |---|---|---|
 | `POST_NOTIFICATIONS` | Recordatorios de cada toma y avisos a la familia | Se pide en contexto (adulto mayor: al empezar; cuidador: en Alertas) |
 | `SCHEDULE_EXACT_ALARM` | Que el recordatorio del medicamento suene a su hora aunque el celular ahorre batería | El usuario lo concede; sin él suena unos minutos tarde. Si Play pide declaración: "recordatorio de medicamentos, función principal". No se usa `USE_EXACT_ALARM` |
+| `USE_FULL_SCREEN_INTENT` | Mostrar la alarma del medicamento sobre el bloqueo | Android 14 o más lo concede solo a apps de alarma o llamadas; Play pide declararlo: "alarma de medicamentos, función principal". Sin él la alarma suena igual, como aviso |
 | `CAMERA` | Fotografiar el envase del medicamento (opcional) | Solo al tocar "Fotografiar" |
 | `RECEIVE_BOOT_COMPLETED`, `INTERNET`, `VIBRATE` | Reprogramar tras reiniciar, hablar con el servidor, vibrar | Normales |
 | Bloqueados en `app.json` | Ubicación, micrófono, ventanas flotantes, almacenamiento externo, reconocimiento de actividad | Ubicación y reloj están apagados (Futuro) |

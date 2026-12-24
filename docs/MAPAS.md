@@ -1,6 +1,25 @@
 # Mapas y ubicación en BUDDY
 
-Estado al 2026-10-12. Verificado en la documentación oficial ese día.
+Estado al 2026-12-23. Precios verificados ese día en la página oficial; el resto de la tabla es del 2026-10-12.
+
+## Decidir ahora
+
+| Opción | Costo | Qué hay que hacer |
+|---|---|---|
+| **A. Google Maps en Android y Apple Maps en iPhone (recomendada)** | El mapa nativo ("Maps SDK") figura con **uso ilimitado y sin precio**. Google exige una cuenta de facturación con tarjeta. Se cobran Street View y los mapas con *map ID*: BUDDY no usa ninguno | Crear una clave y guardarla en EAS. La app ya está lista |
+| **B. MapLibre con OpenStreetMap** | La librería es gratis; el servidor de mapas no: los de OpenStreetMap no admiten apps en producción, así que toca un proveedor con plan gratuito limitado | Instalar un paquete, elegir proveedor y otra build |
+| **C. Sin mapa** | 0 | Nada: sin clave, la app dice que falta el mapa, muestra la antigüedad y abre "Cómo llegar" en la app de mapas del celular |
+
+### Cómo guardar la clave (Samuel)
+
+1. En Google Cloud: proyecto nuevo, facturación activa, habilitar solo **Maps SDK for Android** y crear una clave.
+2. Restringirla a *Apps para Android* con el paquete de `app.json` y la huella SHA-1 (`eas credentials -p android`), y a esa única API. Poner
+   una alerta de presupuesto de 1 USD.
+3. Guardarla en EAS, **nunca en el repo ni con el prefijo `EXPO_PUBLIC_`**: `eas env:create --name GOOGLE_MAPS_ANDROID_KEY --environment development --visibility secret`
+   (la build `pruebas` usa el entorno `development`).
+
+`app.config.js` la lee al compilar. La clave queda dentro del APK, como en toda app con Google Maps: por eso la restricción del paso 2 es la que protege.
+Sin la clave no se dibuja el mapa, porque Google Maps cerraría la app.
 
 ## Comparación
 
@@ -24,11 +43,15 @@ Estado al 2026-10-12. Verificado en la documentación oficial ese día.
 - Solo con el **consentimiento del adulto mayor** (él acepta, rechaza o revoca; el administrador solo solicita), en **primer plano** y con permiso pedido en contexto (`expo-location`, solo "mientras se usa la app").
 - La ubicación se renueva cada 10 minutos mientras la pantalla del adulto mayor está abierta; se guardan las últimas 20; al revocar se **borran de verdad**.
 - Sin ubicación real no hay mapa: estados "Ubicación no compartida", "Esperando la respuesta" y "Aceptó; aparecerá cuando abra BUDDY". Aviso de "desactualizada" después de 30 minutos.
-- **Límite honesto:** sin servidor, la ubicación se guarda en el teléfono donde se comparte; verla desde el celular del administrador requiere la Fase 2. Segundo plano y zonas seguras: Fase 5.
+- Lo anterior vale **sin servidor**. Con servidor (contrato 1.1.0) no hay registro continuo: el cuidador pide la última posición, el celular del
+  adulto mayor toma **una** si BUDDY está abierto, y se muestra con su antigüedad y su margen. Se guarda solo la última, 7 días.
+- **Hoy:** el servidor dev todavía responde 1.0.0. La pantalla lo dice y en `pruebas` ofrece un mapa de ejemplo rotulado, para comprobar la clave.
+- `FEATURES.location` está encendida solo en `pruebas`.
 
 ## Fuentes
 
 - Expo SDK 57, MapView: https://docs.expo.dev/versions/v57.0.0/sdk/map-view/
 - Política de uso de teselas de la OSMF: https://operations.osmfoundation.org/policies/tiles/
+- Lista de precios (fila "Maps SDK"): https://developers.google.com/maps/billing-and-pricing/pricing
 - Facturación del Maps SDK para Android e iOS: https://developers.google.com/maps/documentation/android-sdk/usage-and-billing y https://developers.google.com/maps/documentation/ios-sdk/usage-and-billing
 - MapLibre React Native con Expo: https://maplibre.org/maplibre-react-native/docs/setup/expo
