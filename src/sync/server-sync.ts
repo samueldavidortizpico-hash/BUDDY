@@ -284,7 +284,8 @@ async function readPhoto(api: SyncApi, elderId: string, m: { medId: string; phot
   try {
     const uri = await api.downloadPhoto(elderId, m.medId);
     if (uri && before.photoSent && before.photoSent === local?.photoUri) removePhotoFile(before.photoSent);
-    return uri ? { photoUri: uri, remote: { photoAt: m.photoAt, photoSent: uri } } : { remote: { ...before, photoAt: m.photoAt } };
+    // "Sin foto" no se da por leída: puede estar subiendo desde otro celular. Se vuelve a mirar en la próxima lectura.
+    return uri ? { photoUri: uri, remote: { photoAt: m.photoAt, photoSent: uri } } : { remote: { ...before, photoAt: before.photoAt ?? null } };
   } catch {
     return { remote: { ...before, photoAt: before.photoAt ?? null } };
   }

@@ -291,7 +291,7 @@ it('varios horarios en el servidor: al guardar queda uno solo con todas las hora
 
 it('la foto se envía y se trae solo si el servidor ya las guarda; si falla, el medicamento queda guardado igual', async () => {
   const uploadPhoto = jest.fn(async () => true);
-  const downloadPhoto = jest.fn(async () => 'file:///bajada.jpg');
+  const downloadPhoto = jest.fn(async (): Promise<string | null> => 'file:///bajada.jpg');
   const api = fakeApi({ uploadPhoto, downloadPhoto });
   seedMedication(elderId);
   await push(api, ctx());
@@ -322,8 +322,11 @@ it('la foto se envía y se trae solo si el servidor ya las guarda; si falla, el 
   await read('2026-12-23T10:00:00.000Z');
   expect(downloadPhoto).not.toHaveBeenCalled(); // es la que salió de aquí
 
+  downloadPhoto.mockResolvedValueOnce(null); // el depósito aún no la tiene: sin error, y se vuelve a mirar
   await read('2026-12-23T11:00:00.000Z');
-  expect(downloadPhoto).toHaveBeenCalledTimes(1);
+  expect(now().photoUri).toBe('file:///mia.jpg');
+  await read('2026-12-23T11:00:00.000Z');
+  expect(downloadPhoto).toHaveBeenCalledTimes(2);
   expect(now().photoUri).toBe('file:///bajada.jpg');
   await read(null);
   expect(now().photoUri).toBeNull(); // la quitaron desde otro celular

@@ -54,7 +54,10 @@ export async function uploadPhoto(elderId: string, medId: string, uri: string | 
   }
 }
 
-/** Copia local de la foto, o `null` si no hay (una subida cortada responde 404: es "sin foto"). */
+/** El depósito responde 403 (o 404) si el archivo no está. Expo solo da el código en el mensaje: "…response has status: 403" (Android; iPhone, sin ":"). */
+const notInStore = (e: unknown) => /response has status:? 40[34]\b/.test(e instanceof Error ? e.message : '');
+
+/** Copia local de la foto, o `null` si no hay: ya no existe, se cortó la subida o todavía está subiendo. */
 export async function downloadPhoto(elderId: string, medId: string): Promise<string | null> {
   if (Platform.OS === 'web') return null;
   try {
@@ -63,7 +66,7 @@ export async function downloadPhoto(elderId: string, medId: string): Promise<str
     dir.create({ idempotent: true, intermediates: true });
     return (await File.downloadFileAsync(url, new File(dir, `${randomUUID()}.jpg`))).uri;
   } catch (e) {
-    if (isApiError(e, 'NOT_FOUND')) return null;
+    if (isApiError(e, 'NOT_FOUND') || notInStore(e)) return null;
     throw e;
   }
 }
